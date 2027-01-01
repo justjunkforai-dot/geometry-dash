@@ -8,6 +8,8 @@ import { db } from '../state/db.ts';
 import { edit, useFilm } from '../state/film.ts';
 import { problem, toast } from '../state/ui.ts';
 import { musicBuffer } from './sound.ts';
+import { timingFor } from './voice.ts';
+import { leastLengths } from '../../engine/narration.ts';
 
 export interface MusicInfo { file: string; duration: number; peaks: Float32Array; rate: number; bpm: number; beats: number[]; bars: Set<number>; sure: boolean }
 const RATE = 100;
@@ -47,8 +49,9 @@ export async function addMusicFile(f: File) {
 }
 /** Retimes every shot so the cuts fall on beats. */
 export function cutToBeat(info: MusicInfo) {
-  const { film } = useFilm.getState(), lengths = onBeat(film, info.beats, film.music?.offset ?? 0);
-  edit((f) => ({ ...f, shots: f.shots.map((s, i) => ({ ...s, duration: lengths[i] })) }));
+  const { film } = useFilm.getState(), least = leastLengths(film, timingFor(film)), lengths = onBeat(film, info.beats, film.music?.offset ?? 0, least);
+  // Spoken shots keep their line whole; the beat decides how long the pause after it is.
+  edit((f) => ({ ...f, shots: f.shots.map((s, i) => (least[i] ? { ...s, duration: lengths[i], pause: lengths[i] - least[i] } : { ...s, duration: lengths[i] })) }));
   toast(film.shots.length > 1 ? 'Every cut now lands on a beat.' : 'The shot now ends on a beat.');
 }
 export { SCORES };

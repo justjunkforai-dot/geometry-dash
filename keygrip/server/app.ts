@@ -8,6 +8,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { z, ZodError } from 'zod';
 import type { Asset, Job, ServerStatus } from '../src/engine/types.ts';
 import { createAuth, privateNamesOnly, sameOriginOnly } from './auth.ts';
+import { createClaude } from './claude.ts';
 import type { Config } from './config.ts';
 import { openDatabase } from './db.ts';
 import { createDirector, PlanBody, PromptBody } from './director.ts';
@@ -16,11 +17,14 @@ import { createCatalogue, TASKS } from './fal/catalogue.ts';
 import { createFal, FalProblem } from './fal/client.ts';
 import { createSite, sendFile } from './files.ts';
 import { createJobs, GenerateBody } from './jobs.ts';
-import { createKeys } from './keys.ts';
+import { createKeys, type Provider } from './keys.ts';
 import { findTools, isPlainH264, toH264, type Tools } from './media.ts';
 import { Problem } from './problem.ts';
+import { createSpeech, SpeechBody } from './speech.ts';
+import { createStock, StockImport, StockQuery } from './stock.ts';
 import { createProjects, createStore } from './store.ts';
-import { createThumbs } from './thumbs.ts';
+import { createWriter, IdeasBody, PostBody, StoryBody } from './story.ts';
+import { createThumbs, isThumbHost } from './thumbs.ts';
 
 const CSP = [
   `default-src 'self'`, `script-src 'self' 'wasm-unsafe-eval' blob:`, `worker-src 'self' blob:`, `style-src 'self' 'unsafe-inline'`,
@@ -35,7 +39,8 @@ const HEADERS = {
 };
 
 const Login = z.object({ password: z.string().max(1000) });
-const SaveKeys = z.object({ fal: z.string().max(1000).nullable().optional(), claude: z.string().max(1000).nullable().optional() });
+const KeyValue = z.string().max(1000).nullable().optional();
+const SaveKeys = z.object({ fal: KeyValue, claude: KeyValue, elevenlabs: KeyValue, pexels: KeyValue });
 const ListAssets = z.object({ kind: z.enum(['image', 'video']).optional(), before: z.string().max(40).optional(), limit: z.coerce.number().int().min(1).max(200).optional() });
 const ListModels = z.object({ task: z.enum(TASKS).optional(), q: z.string().max(200).optional() });
 const Rename = z.object({ name: z.string().trim().min(1, 'Enter a name.').max(300) });
@@ -77,8 +82,11 @@ export function createApp({ config, env = process.env, tools: given, claudeUrl }
   const catalogue = createCatalogue({ apiUrl: `${config.fal.api}/v1/models`, schemaUrl: `${config.fal.schema}/api/openapi/queue/openapi.json`, dir: path.join(cache, 'models') });
   const fal = createFal({ queue: config.fal.queue, rest: config.fal.rest, key: () => keys.get('fal') });
   const jobs = createJobs({ db, store, catalogue, fal, keys, events, config });
-  const director = createDirector(() => keys.get('claude'), claudeUrl);
-  const thumb = createThumbs(path.join(cache, 'thumbs'));
+  const claude = createClaude(() => keys.get('claude'), claudeUrl);
+  const director = createDirector(claude), writer = createWriter(claude);
+  const stock = createStock({ urls: config.stock, pexelsKey: () => keys.get('pexels'), store, maxBytes: config.maxUpload });
+  const speech = createSpeech({ url: config.elevenlabs, key: () => keys.get('elevenlabs'), dir: path.join(cache, 'speech') });
+  const thumb = createThumbs(path.join(cache, 'thumbs'), (address) => isThumbHost(address) || stock.isPicture(address));
   const site = createSite(config.dist);
 
   const app = new Hono();
@@ -106,8 +114,8 @@ export function createApp({ config, env = process.env, tools: given, claudeUrl }
   /* ---- Open to everyone ---- */
 
   app.get('/api/status', (c) => {
-    const open = auth.open(c);
-    return c.json({ version: config.version, fal: open && keys.get('fal') !== null, claude: open && keys.get('claude') !== null, locked: !open } satisfies ServerStatus);
+    const open = auth.open(c), has = (provider: Provider) => open && keys.get(provider) !== null;
+    return c.json({ version: config.version, fal: has('fal'), claude: has('claude'), elevenlabs: has('elevenlabs'), pexels: has('pexels'), locked: !open } satisfies ServerStatus);
   });
   app.post('/api/login', async (c) => {
     auth.login(c, (await bodyOf(c, Login)).password);
@@ -194,6 +202,19 @@ export function createApp({ config, env = process.env, tools: given, claudeUrl }
 
   app.post('/api/director', async (c) => c.json(await director.plan(await bodyOf(c, PlanBody), c.req.raw.signal)));
   app.post('/api/director/prompt', async (c) => c.json(await director.prompt(await bodyOf(c, PromptBody), c.req.raw.signal)));
+
+  /* ---- Stories ---- */
+
+  app.post('/api/story', async (c) => c.json(await writer.story(await bodyOf(c, StoryBody), c.req.raw.signal)));
+  app.post('/api/story/ideas', async (c) => c.json(await writer.ideas(await bodyOf(c, IdeasBody), c.req.raw.signal)));
+  app.post('/api/story/post', async (c) => c.json(await writer.post(await bodyOf(c, PostBody), c.req.raw.signal)));
+
+  app.get('/api/stock', async (c) => c.json(await stock.search(queryOf(c, StockQuery))));
+  app.post('/api/stock/import', async (c) => c.json(await stock.bring(await bodyOf(c, StockImport), c.req.raw.signal) satisfies Asset, 201));
+
+  app.get('/api/speech/voices', async (c) => c.json(await speech.voices()));
+  app.get('/api/speech/voices/:id/preview', async (c) => c.body(new Uint8Array(await speech.preview(c.req.param('id'))), 200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' }));
+  app.post('/api/speech', async (c) => c.json(await speech.speak(await bodyOf(c, SpeechBody))));
 
   /* ---- The app itself ---- */
 

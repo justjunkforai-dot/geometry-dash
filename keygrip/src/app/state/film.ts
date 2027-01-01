@@ -3,6 +3,7 @@ import { layout, newFilm } from '../../engine/film.ts';
 import { LENS, NO_ADJUST, newId } from '../../engine/shot.ts';
 import { moveById } from '../../engine/moves/catalog.ts';
 import { effectById } from '../../engine/effects/catalog.ts';
+import { CAPTIONS, captionStyle } from '../../engine/captions.ts';
 import type { Film, Join, Layer, Shot } from '../../engine/types.ts';
 
 export const MOST_LAYERS = 3;
@@ -126,8 +127,9 @@ export function readFilm(raw: unknown): Film | null {
     return {
       ...d, ...s, id: typeof s.id === 'string' ? s.id : d.id, duration: num(s.duration, 4, 0.3, 60), relief: num(s.relief, 1, 0, 2),
       focus: { x: num(s.focus?.x, 0.5, 0, 1), y: num(s.focus?.y, 0.5, 0, 1) }, lens: { ...d.lens, ...s.lens }, adjust: { ...d.adjust, ...s.adjust }, look: { ...d.look, ...s.look }, sound: { ...d.sound, ...s.sound },
+      line: typeof s.line === 'string' ? s.line.slice(0, 600) : undefined, pause: num(s.pause, 0, 0, 60) || undefined, brief: s.brief && typeof s.brief.picture === 'string' ? { picture: s.brief.picture, search: String(s.brief.search ?? '') } : undefined,
       moves: (s.moves ?? []).filter((m) => moveById.get(m.id)?.pose), effects: (s.effects ?? []).filter((e) => effectById.has(e.id)), titles: Array.isArray(s.titles) ? s.titles : [],
     };
   });
-  return { ...base, ...f, id: typeof f.id === 'string' ? f.id : base.id, name: typeof f.name === 'string' ? f.name : base.name, shots, joins: f.joins ?? {}, music: f.music ?? null, fps: f.fps === 30 || f.fps === 60 ? f.fps : 24 };
+  return { ...base, ...f, id: typeof f.id === 'string' ? f.id : base.id, name: typeof f.name === 'string' ? f.name : base.name, shots, joins: f.joins ?? {}, music: f.music ?? null, narration: f.narration && typeof f.narration.voice === 'string' ? { voice: f.narration.voice, speed: num(f.narration.speed, 1, 0.6, 1.6), volume: num(f.narration.volume, 1, 0, 1.5) } : undefined, captions: f.captions && captionStyle.has(f.captions.style) ? { ...CAPTIONS, ...f.captions, y: num(f.captions.y, 0.66, 0, 1), size: num(f.captions.size, 1, 0.4, 2) } : undefined, fps: f.fps === 30 || f.fps === 60 ? f.fps : 24 };
 }

@@ -20,8 +20,12 @@ import { DirectorDialog } from './ui/Director.tsx';
 import { FilmsDialog, KeysDialog, Views } from './ui/Dialogs.tsx';
 import { GenerateView } from './views/Generate.tsx';
 import { LibraryView } from './views/Library.tsx';
+import { ChannelsView } from './views/Channels.tsx';
+import { ScriptPanel } from './ui/Script.tsx';
+import { PictureDialog } from './ui/PictureDialog.tsx';
+import { PostDialog } from './ui/Post.tsx';
 
-const PANELS: { id: Panel; label: string; icon: string }[] = [{ id: 'pictures', label: 'Pictures', icon: 'picture' }, { id: 'moves', label: 'Moves', icon: 'camera' }, { id: 'effects', label: 'Effects', icon: 'burst' }, { id: 'looks', label: 'Looks', icon: 'look' }, { id: 'text', label: 'Text', icon: 'text' }, { id: 'sound', label: 'Sound', icon: 'music' }, { id: 'adjust', label: 'Adjust', icon: 'dial' }];
+const PANELS: { id: Panel; label: string; icon: string }[] = [{ id: 'script', label: 'Script', icon: 'script' }, { id: 'pictures', label: 'Pictures', icon: 'picture' }, { id: 'moves', label: 'Moves', icon: 'camera' }, { id: 'effects', label: 'Effects', icon: 'burst' }, { id: 'looks', label: 'Looks', icon: 'look' }, { id: 'text', label: 'Text', icon: 'text' }, { id: 'sound', label: 'Sound', icon: 'music' }, { id: 'adjust', label: 'Adjust', icon: 'dial' }];
 
 export function App() {
   const view = useUi((s) => s.view), dialog = useUi((s) => s.dialog), locked = useLibrary((s) => s.status?.locked);
@@ -31,9 +35,10 @@ export function App() {
     <div className="app" data-view={view}>
       <TopBar />
       <div className="studio" hidden={view !== 'studio'}><Panels /><section className="middle" aria-label="Preview"><Stage /><Transport /><Timeline /></section><aside className="side" aria-label="Shot settings"><Inspector /></aside></div>
+      {view === 'channels' && <ChannelsView />}
       {view === 'generate' && <GenerateView />}
       {view === 'library' && <LibraryView />}
-      {dialog === 'export' && <ExportDialog />}{dialog === 'director' && <DirectorDialog />}{dialog === 'films' && <FilmsDialog />}{dialog === 'keys' && <KeysDialog />}
+      {dialog === 'export' && <ExportDialog />}{dialog === 'director' && <DirectorDialog />}{dialog === 'films' && <FilmsDialog />}{dialog === 'picture' && <PictureDialog />}{dialog === 'post' && <PostDialog />}{dialog === 'keys' && <KeysDialog />}
       <DropTarget /><Toasts />
     </div>
   );
@@ -62,7 +67,7 @@ function Panels() {
   return (
     <>
       <nav className="rail" role="tablist" aria-label="Tools">{PANELS.filter((p) => !wide || p.id !== 'adjust').map((p) => <button key={p.id} type="button" role="tab" id={`tab-${p.id}`} aria-selected={panel === p.id} aria-controls="panel" onClick={() => ui({ panel: p.id })}><Icon name={p.icon} size={22} /><span>{p.label}</span></button>)}</nav>
-      <section className="panel" id="panel" role="tabpanel" aria-labelledby={`tab-${panel}`}>{panel === 'pictures' ? <PicturesPanel /> : panel === 'moves' ? <MovesPanel /> : panel === 'effects' ? <EffectsPanel /> : panel === 'looks' ? <LooksPanel /> : panel === 'text' ? <TextPanel /> : panel === 'sound' ? <SoundPanel /> : <Inspector />}</section>
+      <section className="panel" id="panel" role="tabpanel" aria-labelledby={`tab-${panel}`}>{panel === 'script' ? <ScriptPanel /> : panel === 'pictures' ? <PicturesPanel /> : panel === 'moves' ? <MovesPanel /> : panel === 'effects' ? <EffectsPanel /> : panel === 'looks' ? <LooksPanel /> : panel === 'text' ? <TextPanel /> : panel === 'sound' ? <SoundPanel /> : <Inspector />}</section>
     </>
   );
 }

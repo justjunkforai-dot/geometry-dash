@@ -19,11 +19,13 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
     "@fontsource-variable/archivo": "^6.0.3",
+    "@fontsource-variable/newsreader": "^5.3.1",
     "@hono/node-server": "^2.2.0",
     "@mediabunny/aac-encoder": "^1.66.8",
     "hono": "^5.0.7",
     "mediabunny": "^1.66.8",
     "onnxruntime-web": "^1.31.1",
+    "phonemizer": "^1.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zod": "^4.6.7",

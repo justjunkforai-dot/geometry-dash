@@ -1,12 +1,9 @@
 /** The Director: Claude turns an idea into a shot list the studio can film, or a rough note into a strong prompt. */
-import Anthropic from '@anthropic-ai/sdk';
-import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import type { Plan, Task } from '../src/engine/types.ts';
+import { clean, menu, oneOf, type Claude } from './claude.ts';
 import { TASKS } from './fal/catalogue.ts';
 import { Problem } from './problem.ts';
-
-const MODEL = 'claude-opus-5-6';
 
 const Choice = z.object({ id: z.string().min(1).max(60), label: z.string().max(80).default(''), hint: z.string().max(300).default('') });
 const idea = z.string().trim().min(1, 'Describe the idea first.').max(8000, 'Shorten the idea to under 8000 characters.');
@@ -51,61 +48,12 @@ image-to-video: 20 to 60 words. The picture already fixes what everything looks 
 
 If a camera move is given, build it into the prompt in plain words. Write in English, in flowing sentences and not keyword lists. No filler such as "masterpiece" or "8k", no negative instructions unless the person gave them, no emoji, no em dashes.`;
 
-/** Text from a model is shown to people and sent to other models, so it follows the house style even when the model forgets. */
-const clean = (text: string) => text.replace(/\s*\u2014\s*/g, ', ').replace(/\s+/g, ' ').trim();
+const WORDS = {
+  noKey: 'The Director needs a Claude API key. Add one in Settings, or plan offline without it.',
+  tooLong: 'The plan grew too long to finish. Ask for fewer shots, or shorten the idea.',
+};
 
-function explain(error: unknown): Problem {
-  if (error instanceof Problem) return error;
-  if (error instanceof Anthropic.APIUserAbortError) return new Problem(499, 'The request was cancelled.');
-  if (error instanceof Anthropic.AuthenticationError) return new Problem(409, 'Claude did not accept the API key. Check it in Settings, or make a new one at platform.claude.com.');
-  if (error instanceof Anthropic.PermissionDeniedError) return new Problem(409, 'This API key may not use Claude Opus 5.6. Check the workspace of the key at platform.claude.com.');
-  if (error instanceof Anthropic.RateLimitError) return new Problem(429, 'Claude is receiving too many requests from this account. Wait a minute and try again.');
-  if (error instanceof Anthropic.APIConnectionTimeoutError) return new Problem(504, 'Claude took too long to answer. Try again, or ask for fewer shots.');
-  if (error instanceof Anthropic.APIConnectionError) return new Problem(502, 'Could not reach Claude. Check your internet connection and try again.');
-  if (error instanceof Anthropic.APIError) {
-    const text = error.message;
-    if (/credit balance|billing/i.test(text)) return new Problem(402, 'Your Claude API credit is used up. Add credit at platform.claude.com, then try again.');
-    if (/retention/i.test(text)) return new Problem(409, 'Claude Opus 5.6 needs 30-day data retention, which is switched off for the organization of this API key. Use a key from another organization.');
-    if (error instanceof Anthropic.NotFoundError) return new Problem(409, 'This API key has no access to Claude Opus 5.6. Check the workspace of the key at platform.claude.com.');
-    console.error(`Claude answered with ${error.status} (${error.requestID ?? 'no request id'}).`);
-    if ((error.status ?? 500) >= 500) return new Problem(503, 'Claude is busy right now. Try again in a minute.');
-    return new Problem(502, 'Claude could not handle this request. Shorten the idea and try again.');
-  }
-  throw error;
-}
-
-export function createDirector(key: () => string | null, baseURL?: string) {
-  const ask = async <T>(system: string, brief: string, shape: z.ZodType<T>, signal: AbortSignal): Promise<T> => {
-    const apiKey = key();
-    if (!apiKey) throw new Problem(409, 'The Director needs a Claude API key. Add one in Settings, or plan offline without it.');
-    const client = new Anthropic({ apiKey, authToken: null, ...(baseURL ? { baseURL } : {}), timeout: 240_000 });
-    try {
-      // The second try is for an answer that did not fit the shape. The SDK already repeats failed connections.
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const message = await client.beta.messages.create({
-          model: MODEL, max_tokens: 16_000, system,
-          betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-          output_config: { effort: 'medium', format: betaZodOutputFormat(shape) },
-          messages: [{ role: 'user', content: brief }],
-        }, { signal });
-        if (message.stop_reason === 'refusal') throw new Problem(422, 'Claude declined this idea. Describe it differently and try again.');
-        if (message.stop_reason === 'max_tokens') throw new Problem(502, 'The plan grew too long to finish. Ask for fewer shots, or shorten the idea.');
-        if (message.stop_reason !== 'end_turn') continue;
-        // With a fallback the first text can belong to the model that stopped. The last one is the answer.
-        const text = message.content.filter((block) => block.type === 'text').at(-1)?.text ?? '';
-        try {
-          const answer = shape.safeParse(JSON.parse(text));
-          if (answer.success) return answer.data;
-        } catch { /* cut-off JSON: ask once more */ }
-      }
-    } catch (error) { throw explain(error); }
-    throw new Problem(502, 'Claude\'s answer could not be read, twice. Try again, or describe the idea more simply.');
-  };
-
-  const menu = (name: string, items: z.infer<typeof Choice>[]) =>
-    `<${name}>\n${items.map(({ id, label, hint }) => `${id}: ${[label, hint].filter(Boolean).join('. ')}`).join('\n')}\n</${name}>`;
-  const ids = (items: { id: string }[]) => z.enum([...new Set(items.map((i) => i.id))]);
-
+export function createDirector(ask: Claude) {
   return {
     async plan({ idea, count, seconds, aspect, moves, effects, looks }: z.infer<typeof PlanBody>, signal: AbortSignal): Promise<Plan> {
       const shape = z.object({
@@ -115,9 +63,9 @@ export function createDirector(key: () => string | null, baseURL?: string) {
           title: z.string(),
           picture: z.string().describe('The frame, complete in itself, for an image model'),
           action: z.string().describe('What moves during the shot, for a video model'),
-          move: ids(moves).describe('Id of a camera move'),
-          effect: effects.length ? ids(effects).nullable().describe('Id of an effect, or null for none') : z.null(),
-          look: ids(looks).describe('Id of a look'),
+          move: oneOf(moves).describe('Id of a camera move'),
+          effect: effects.length ? oneOf(effects).nullable().describe('Id of an effect, or null for none') : z.null(),
+          look: oneOf(looks).describe('Id of a look'),
           duration: z.number().describe('Seconds, from 1.5 to 10'),
         })),
       });
@@ -129,7 +77,7 @@ export function createDirector(key: () => string | null, baseURL?: string) {
         menu('moves', moves), effects.length ? menu('effects', effects) : '', menu('looks', looks),
       ].filter(Boolean).join('\n\n');
 
-      const plan = await ask(DIRECTOR, brief, shape, signal);
+      const plan = await ask({ ...WORDS, system: DIRECTOR, brief, shape, signal });
       if (!plan.shots.length) throw new Problem(502, 'Claude returned a plan without shots. Describe the idea in a little more detail and try again.');
       return {
         title: clean(plan.title), logline: clean(plan.logline),
@@ -142,7 +90,7 @@ export function createDirector(key: () => string | null, baseURL?: string) {
 
     async prompt({ idea, task, move }: { idea: string; task: Task; move?: string }, signal: AbortSignal): Promise<{ prompt: string }> {
       const brief = [`Kind of model: ${task}`, move ? `Camera move: ${move}` : '', `<idea>\n${idea}\n</idea>`].filter(Boolean).join('\n\n');
-      const { prompt } = await ask(PROMPTER, brief, z.object({ prompt: z.string() }), signal);
+      const { prompt } = await ask({ ...WORDS, system: PROMPTER, brief, shape: z.object({ prompt: z.string() }), signal });
       if (!prompt.trim()) throw new Problem(502, 'Claude returned an empty prompt. Try again.');
       return { prompt: clean(prompt) };
     },

@@ -7,6 +7,7 @@ import type { Scene } from '../../engine/scene.ts';
 import { onEvict, peek } from '../state/scenes.ts';
 import { assetOf } from '../state/library.ts';
 import { BackTitles, drawFront } from './titles.ts';
+import { drawCaptions } from './captions.ts';
 
 /** One WebGL context serves the stage, every tile and the export. Pictures are copied out of it into plain canvases. */
 export const glCanvas = document.createElement('canvas');
@@ -63,6 +64,8 @@ export interface FilmFrame {
   lay: ReturnType<typeof layout>; time: number; width: number; height: number; quality: Quality; frameTime: number; clip: ClipFrames;
   /** Restricts playback to one shot, without the transitions around it. */
   only?: Placed;
+  /** The film whose captions belong on top, when they should be drawn. */
+  captions?: Film;
 }
 
 /** Renders one moment of the film into `target`. Returns false when a picture is not ready yet. */
@@ -90,6 +93,7 @@ export function drawFilm(target: CanvasRenderingContext2D | OffscreenCanvasRende
   };
   front(m.a, m.ta, m.b ? 1 - m.k! : 1);
   if (m.b) front(m.b, m.tb!, m.k!);
+  if (o.captions) drawCaptions(target, o.captions, o.lay, o.time, tw, th);
   return true;
 }
 

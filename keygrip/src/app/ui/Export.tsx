@@ -38,7 +38,7 @@ export function ExportDialog() {
   const close = () => ui({ dialog: null }), share = run ? run.done / Math.max(1, run.total) : 0;
 
   if (result) return (
-    <DialogBox title="Your film is ready" wide onClose={close} footer={<><Button onClick={() => setResult(null)}>Export again</Button><Button kind="primary" icon="save" onClick={() => void save()}>Save video</Button></>}>
+    <DialogBox title="Your film is ready" wide onClose={close} footer={<><Button onClick={() => setResult(null)}>Export again</Button><Button onClick={() => ui({ dialog: 'post' })}>Title and description</Button><Button kind="primary" icon="save" onClick={() => void save()}>Save video</Button></>}>
       <video className="result" src={result.url} controls autoPlay loop playsInline />
       <p className="fine">{result.file.width} × {result.file.height}, {seconds(result.file.duration)}, {CODEC[result.file.videoCodec]}, {(result.file.blob.size / 1e6).toFixed(1)} MB. A copy is in the library.</p>
     </DialogBox>
@@ -57,7 +57,7 @@ export function ExportDialog() {
           <Choice label="Size" value={size} options={SIZES} onChange={setSize} />
           <Choice label="Quality" value={quality} options={QUALITIES} onChange={setQuality} />
           <Choice label="File" value={format} options={[{ value: 'mp4', label: 'MP4' }, { value: 'webm', label: 'WebM' }]} onChange={setFormat} />
-          <Toggle label="Sound" hint="Music, camera and effects" checked={sound} onChange={setSound} />
+          <Toggle label="Sound" hint="Voice, music, camera and effects" checked={sound} onChange={setSound} />
           <p className="summary">{dims.width} × {dims.height}, {film.fps} frames per second, {seconds(length)}{first ? `, ${CODEC[first]}` : ''}</p>
           {none && <p className="warn">This browser cannot encode this size. Try a smaller one, or a current Chrome, Edge or Safari.</p>}
           {codecs && !codecs.h264 && format === 'mp4' && !none && <p className="fine">This browser has no H.264 encoder, so some phones and editors may not open the file.</p>}

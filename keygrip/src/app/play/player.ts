@@ -10,9 +10,10 @@ import { drawFilm, filmAspect, QUALITY } from './frame.ts';
 import { clipsSettling, liveClips, restClips } from './clips.ts';
 import { LEAD, silence, startSound, wake } from './sound.ts';
 import { stepTiles } from './tiles.ts';
+import { startVoice, stateOf, useVoice } from './voice.ts';
 
 /** Play state the interface reacts to. Time changes every frame, so it is delivered by `onTime` instead. */
-export const usePlayer = create<{ playing: boolean; waiting: boolean; /** The first frame has been shown. */ shown: boolean; scrubbing: boolean }>(() => ({ playing: false, waiting: false, shown: false, scrubbing: false }));
+export const usePlayer = create<{ playing: boolean; waiting: boolean; /** The first frame has been shown. */ shown: boolean; scrubbing: boolean; /** The film that starts by itself once all of its lines are spoken. */ cued: string | null }>(() => ({ playing: false, waiting: false, shown: false, scrubbing: false, cued: null }));
 
 const LITE: Quality = { grid: 224, msaa: 0, taps: 14, moments: 1, bloom: true, density: 0.6 };
 let time = 0, dirty = true, refined = false, changedAt = 0, last = 0, busy = false;
@@ -53,10 +54,17 @@ export function seekFilm(t: number) {
 export function play() {
   const { from, to } = range();
   if (time < from || time >= to - 0.02) seek(from);
-  usePlayer.setState({ playing: true }); last = performance.now(); resound();
+  usePlayer.setState({ playing: true, cued: null }); last = performance.now(); resound();
 }
 export function pause() { if (!usePlayer.getState().playing) return; usePlayer.setState({ playing: false }); silence(); restClips(); redraw(); }
 export const toggle = () => (usePlayer.getState().playing ? pause() : play());
+/** Starts the film from the top as soon as every line has its voice. Pressing play sooner works too. */
+export function playWhenSpoken() { pause(); seek(0); usePlayer.setState({ cued: useFilm.getState().film.id }); cue(); }
+function cue() {
+  const { cued } = usePlayer.getState(), { film } = useFilm.getState(); if (!cued) return;
+  if (cued !== film.id || useUi.getState().view !== 'studio') { usePlayer.setState({ cued: null }); return; }
+  if (film.shots.every((s) => !['waiting', 'working'].includes(stateOf(film, s)))) { seek(0); play(); }
+}
 export function step(frames: number) { pause(); seek(time + frames / useFilm.getState().film.fps); }
 
 let soundTimer = 0, hold = 0;
@@ -66,9 +74,9 @@ function resound(after = 0) {
   hold = LEAD;
   soundTimer = window.setTimeout(() => { if (usePlayer.getState().playing) void startSound(useFilm.getState().film, time, range().only); }, after);
 }
-export async function setSound(on: boolean) {
+export async function setSound(on: boolean, start = true) {
   prefs.set('sound', on); ui({ sound: on });
-  if (on) { await wake(); if (usePlayer.getState().playing) resound(); else play(); } else silence();
+  if (on) { await wake(); if (usePlayer.getState().playing) resound(); else if (start) play(); } else silence();
 }
 /** The export needs the whole GPU. */
 export function suspend(on: boolean) { busy = on; if (on) pause(); else redraw(); }
@@ -89,7 +97,7 @@ function draw(at: number, sharp: boolean): boolean {
   const cw = Math.round(box.w * full), ch = Math.round(box.h * full), slow = scale < 0.55;
   if (stage.canvas.width !== cw || stage.canvas.height !== ch) { stage.canvas.width = cw; stage.canvas.height = ch; }
   const quality: Quality = sharp ? { ...QUALITY.live, moments: 6, taps: 40 } : slow ? LITE : QUALITY.live;
-  try { return drawFilm(stage.g, { lay: layout(film), time: at, width: w, height: h, quality, frameTime: 1 / film.fps, clip: clips, only }, cw, ch); } catch (e) { busy = true; problem(e); return false; }
+  try { return drawFilm(stage.g, { lay: layout(film), time: at, width: w, height: h, quality, frameTime: 1 / film.fps, clip: clips, only, captions: film }, cw, ch); } catch (e) { busy = true; problem(e); return false; }
 }
 
 function tick(t: number) {
@@ -151,6 +159,9 @@ export function startPlayer() {
     if (s.view !== old.view && s.view !== 'studio') pause();
   });
   useScenes.subscribe(() => { aim(); redraw(); });
+  startVoice();
+  // A line that has just been spoken joins in while the film plays.
+  useVoice.subscribe((s, old) => { if (s.takes !== old.takes) { redraw(); cue(); if (usePlayer.getState().playing) resound(200); } });
   document.addEventListener('visibilitychange', () => { last = performance.now(); if (document.hidden) { silence(); restClips(); } else if (usePlayer.getState().playing) resound(); });
   // With sound left on from last time, the first click or key anywhere unlocks it.
   const unlock = () => { if (useUi.getState().sound) void wake().then(() => { if (usePlayer.getState().playing) resound(); }); };

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { StockSource } from '../src/engine/types.ts';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -17,11 +18,13 @@ export interface Config {
   maxUpload: number;
   concurrency: number;
   fal: { queue: string; rest: string; api: string; schema: string };
+  stock: Record<StockSource, string>;
+  elevenlabs: string;
   /** Milliseconds between checks on a running generation, and when to give up on it. */
   poll: { first: number; max: number; deadline: number };
 }
 
-/** The fal key is sent to these addresses, so a typo must not send it over plain HTTP. */
+/** Keys are sent to these addresses, so a typo must not send it over plain HTTP. */
 function origin(name: string, value: string | undefined, fallback: string): string {
   const url = new URL(value || fallback);
   const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
@@ -54,6 +57,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       api: origin('FAL_API_URL', env.FAL_API_URL, 'https://api.fal.ai'),
       schema: origin('FAL_SCHEMA_URL', env.FAL_SCHEMA_URL, 'https://fal.ai'),
     },
+    stock: {
+      pexels: origin('PEXELS_URL', env.PEXELS_URL, 'https://api.pexels.com'),
+      openverse: origin('OPENVERSE_URL', env.OPENVERSE_URL, 'https://api.openverse.org'),
+      commons: origin('COMMONS_URL', env.COMMONS_URL, 'https://commons.wikimedia.org'),
+      nasa: origin('NASA_URL', env.NASA_URL, 'https://images-api.nasa.gov'),
+    },
+    elevenlabs: origin('ELEVENLABS_URL', env.ELEVENLABS_URL, 'https://api.elevenlabs.io'),
     poll: { first: 1000, max: 5000, deadline: 2 * 3600_000 },
   };
 }

@@ -8,6 +8,7 @@ import { drawFilm, filmAspect, QUALITY } from './frame.ts';
 import { mixFilm } from './sound.ts';
 import { suspend } from './player.ts';
 import { fontReady } from './titles.ts';
+import { speakFilm } from './voice.ts';
 
 export type Size = 720 | 1080 | 1440 | 2160;
 const MOMENTS: Record<ExportQuality, number> = { draft: 3, high: 10, master: 18 };
@@ -23,11 +24,11 @@ export function exportSize(film: Film, size: Size): { width: number; height: num
 export interface ExportJob { film: Film; size: Size; quality: ExportQuality; sound: boolean; prefer?: 'mp4' | 'webm'; signal: AbortSignal; preview?: CanvasRenderingContext2D; onStage(text: string): void; onProgress(done: number, total: number, fps: number): void }
 
 export async function exportFilm(o: ExportJob): Promise<EncodeResult> {
-  const { film } = o, lay = layout(film);
-  if (!lay.placed.length) throw new Error('There is nothing to export yet. Add a picture first.');
+  if (!o.film.shots.length) throw new Error('There is nothing to export yet. Add a picture first.');
   suspend(true);
   let clips: Awaited<ReturnType<typeof exactClips>> | null = null;
   try {
+    const film = await speakFilm(o.film, (done, of) => { if (done < of) o.onStage(`Speaking line ${done + 1} of ${of}`); }, o.signal), lay = layout(film);
     o.onStage('Preparing pictures');
     await Promise.all([...new Set(film.shots.filter((s) => !s.clip).map((s) => s.source))].map(ensure));
     await fontReady();
@@ -46,7 +47,7 @@ export async function exportFilm(o: ExportJob): Promise<EncodeResult> {
       async draw(i) {
         const time = i / film.fps;
         for (const p of lay.placed) if (p.shot.clip && time >= p.start && time < p.end) await reader.load(p.shot, (time - p.start) / p.shot.duration);
-        if (!drawFilm(g, { lay, time, width, height, quality, frameTime: 1 / film.fps, clip: reader.frames })) throw new Error(`Frame ${i + 1} could not be drawn, because one of the pictures is missing.`);
+        if (!drawFilm(g, { lay, time, width, height, quality, frameTime: 1 / film.fps, clip: reader.frames, captions: film })) throw new Error(`Frame ${i + 1} could not be drawn, because one of the pictures is missing.`);
         if (o.preview && i % 3 === 0) o.preview.drawImage(canvas, 0, 0, o.preview.canvas.width, o.preview.canvas.height);
       },
       onProgress: o.onProgress,
@@ -55,13 +56,13 @@ export async function exportFilm(o: ExportJob): Promise<EncodeResult> {
 }
 
 /** One finished frame as a picture, for thumbnails, references for video models, and stills. */
-export async function still(film: Film, time: number, size: Size = 1080): Promise<Blob> {
+export async function still(film: Film, time: number, size: Size = 1080, words = true): Promise<Blob> {
   const { width, height } = exportSize(film, size), canvas = document.createElement('canvas'), lay = layout(film);
   canvas.width = width; canvas.height = height;
   const p = lay.placed.find((x) => x.shot.clip && time >= x.start && time < x.end), clips = await exactClips(p ? [p.shot] : []);
   try {
     if (p) await clips.load(p.shot, (time - p.start) / p.shot.duration);
-    drawFilm(canvas.getContext('2d', { alpha: false })!, { lay, time, width, height, quality: { ...QUALITY.final, moments: 8 }, frameTime: 1 / film.fps, clip: clips.frames });
+    drawFilm(canvas.getContext('2d', { alpha: false })!, { lay, time, width, height, quality: { ...QUALITY.final, moments: 8 }, frameTime: 1 / film.fps, clip: clips.frames, captions: words ? film : undefined });
     return await new Promise<Blob>((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error('The frame could not be saved.'))), 'image/png'));
   } finally { clips.close(); }
 }

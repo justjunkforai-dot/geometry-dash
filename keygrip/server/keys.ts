@@ -1,13 +1,13 @@
-/** API keys. They are used here and nowhere else: callers outside the two clients only ever see whether one is set. */
+/** API keys. They are used here and nowhere else: callers outside the provider clients only ever see whether one is set. */
 import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { Problem } from './problem.ts';
 
-export type Provider = 'fal' | 'claude';
+export type Provider = 'fal' | 'claude' | 'elevenlabs' | 'pexels';
 export interface KeyInfo { set: boolean; source: 'env' | 'saved' | null; hint: string }
 
-const ENV: Record<Provider, string> = { fal: 'FAL_KEY', claude: 'ANTHROPIC_API_KEY' };
+const ENV: Record<Provider, string> = { fal: 'FAL_KEY', claude: 'ANTHROPIC_API_KEY', elevenlabs: 'ELEVENLABS_API_KEY', pexels: 'PEXELS_API_KEY' };
 const PROVIDERS = Object.keys(ENV) as Provider[];
-const LABEL: Record<Provider, string> = { fal: 'fal.ai', claude: 'Claude' };
+const LABEL: Record<Provider, string> = { fal: 'fal.ai', claude: 'Claude', elevenlabs: 'ElevenLabs', pexels: 'Pexels' };
 
 export function createKeys(file: string, env: NodeJS.ProcessEnv = process.env) {
   let saved: Partial<Record<Provider, string>> = {};
@@ -26,7 +26,7 @@ export function createKeys(file: string, env: NodeJS.ProcessEnv = process.env) {
 
   return {
     get,
-    describe: (): Record<Provider, KeyInfo> => ({ fal: info('fal'), claude: info('claude') }),
+    describe: (): Record<Provider, KeyInfo> => ({ fal: info('fal'), claude: info('claude'), elevenlabs: info('elevenlabs'), pexels: info('pexels') }),
     save(changes: Partial<Record<Provider, string | null>>): void {
       const next = { ...saved };
       for (const provider of PROVIDERS) {

@@ -1,5 +1,6 @@
 import type { Title, TitleStyle } from '../../engine/types.ts';
 import { clamp } from '../../engine/math.ts';
+import { CAPTION_FONTS } from './captions.ts';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export const TITLE_STYLES: { id: TitleStyle; label: string; hint: string }[] = [
@@ -85,4 +86,4 @@ export class BackTitles {
     return { canvas: this.canvas, version: this.version };
   }
 }
-export const fontReady = () => Promise.allSettled([...Object.values(FONT)].map((f) => document.fonts.load(f.font(40), 'Ag'))).then(() => {});
+export const fontReady = () => Promise.allSettled([...Object.values(FONT).map((f) => f.font(40)), ...CAPTION_FONTS].map((f) => document.fonts.load(f, 'Ag'))).then(() => {});

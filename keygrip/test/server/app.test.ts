@@ -174,7 +174,7 @@ describe('who may come in', () => {
   it('asks for the password everywhere, and slows down guessing', async () => {
     server = await start({ env: { KEYGRIP_PASSWORD: 'open sesame', ANTHROPIC_API_KEY: 'sk-ant-not-real-0000' } });
     expect(await (await server.call('/api/status')).json()).toMatchObject({ locked: true, claude: false });
-    for (const route of ['/api/assets', '/api/keys', '/api/jobs', '/api/events', '/api/models', '/api/projects', '/api/thumb?url=x', '/media/abc']) expect((await server.call(route)).status, route).toBe(401);
+    for (const route of ['/api/assets', '/api/keys', '/api/jobs', '/api/events', '/api/models', '/api/projects', '/api/thumb?url=x', '/api/stock?q=sea', '/api/speech/voices', '/media/abc']) expect((await server.call(route)).status, route).toBe(401);
     expect((await server.upload(PNG)).status).toBe(401);
 
     const response = await server.json('POST', '/api/login', { password: 'open sesame' });
@@ -203,13 +203,17 @@ describe('keys', () => {
     server = await start();
     const secret = 'fal-id-123:very-secret-value-WXYZ';
     const answer = await (await server.json('PUT', '/api/keys', { fal: ` ${secret}\n` })).text();
-    expect(JSON.parse(answer)).toEqual({ fal: { set: true, source: 'saved', hint: 'WXYZ' }, claude: { set: false, source: null, hint: '' } });
+    const none = { set: false, source: null, hint: '' };
+    expect(JSON.parse(answer)).toEqual({ fal: { set: true, source: 'saved', hint: 'WXYZ' }, claude: none, elevenlabs: none, pexels: none });
     const file = path.join(server.data, 'keys.json');
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(readFileSync(file, 'utf8')).toContain(secret);
     for (const route of ['/api/keys', '/api/status', '/api/jobs']) expect(await (await server.call(route)).text()).not.toContain('very-secret');
     expect((await server.json('PUT', '/api/keys', { fal: 'two words' })).status).toBe(400);
     expect(await (await server.json('PUT', '/api/keys', { fal: null })).json()).toMatchObject({ fal: { set: false, source: null } });
+    await server.json('PUT', '/api/keys', { elevenlabs: 'eleven-secret-value-1111', pexels: 'pexels-secret-value-2222' });
+    expect(await (await server.call('/api/status')).json()).toMatchObject({ fal: false, claude: false, elevenlabs: true, pexels: true });
+    expect(await (await server.call('/api/keys')).json()).toMatchObject({ elevenlabs: { set: true, source: 'saved', hint: '1111' }, pexels: { set: true, source: 'saved', hint: '2222' } });
   });
 
   it('from the environment win', async () => {

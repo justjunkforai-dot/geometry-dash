@@ -7,6 +7,8 @@ import { overall, retry, STAGE_TEXT, useScenes } from '../state/scenes.ts';
 import { sampleUrl } from '../state/samples.ts';
 import { ui, useUi } from '../state/ui.ts';
 import { layout } from '../../engine/film.ts';
+import { CAPTIONS } from '../../engine/captions.ts';
+import { setCaptions } from '../state/script.ts';
 import { Button } from './controls.tsx';
 import { Icon } from './icons.tsx';
 import { FileButton, takeFiles, useAssetUrl } from './Pictures.tsx';
@@ -28,7 +30,7 @@ export function Stage() {
         <canvas ref={canvas} className="stage-canvas" role="img" aria-label={shot ? `Preview of ${shot.name || 'this shot'}` : 'Preview'} onClick={() => { if (!aiming) toggle(); }} style={{ opacity: shown && !busy ? 1 : 0 }} />
         {busy && shot && <Developing source={shot.source} text={STAGE_TEXT[busy.stage]} value={overall(busy.stage, busy.value)} />}
         {failed && shot && <div className="stage-note" role="alert"><strong>This picture did not work</strong><p>{failed}</p><div className="row"><Button icon="retry" onClick={() => void retry(shot.source).catch(() => {})}>Try again</Button><Button onClick={() => ui({ panel: 'pictures' })}>Choose another</Button></div></div>}
-        {shot && !busy && !failed && <><Aim /><TitleHandles w={size.w} h={size.h} /></>}
+        {shot && !failed && aspect < 0.8 && <SafeZone />}{shot && !busy && !failed && <><Aim /><TitleHandles w={size.w} h={size.h} /><CaptionHandle h={size.h} /></>}
         {!playing && shown && !busy && !aiming && <span className="stage-play" aria-hidden="true"><Icon name="play" size={34} /></span>}
       </div>
       {empty && <div className="stage-empty"><strong>Start with a photo</strong><p>Keygrip works out how deep it is, then lets a camera move through it.</p><FileButton onFiles={(f) => void takeFiles(f)}>Add photos or videos</FileButton></div>}
@@ -85,5 +87,23 @@ function TitleHandles({ w, h }: { w: number; h: number }) {
           onKeyDown={(e) => { const d = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); patchShot((s) => ({ titles: s.titles.map((q, n) => (n === i ? { ...q, x: q.x + d[0] * 0.01, y: q.y + d[1] * 0.01 } : q)) }), 'title-place'); } }} />
       ))}
     </div>
+  );
+}
+
+/** Roughly what TikTok, Reels and Shorts lay over a tall video: a bar on top, the post text below, buttons on the right. */
+function SafeZone() {
+  const on = useUi((s) => s.safe && s.panel === 'script' && s.script === 'captions');
+  return on ? <div className="safe" aria-hidden="true"><i /><i /><i /></div> : null;
+}
+
+/** The captions can be dragged up and down on the picture while their settings are open. */
+function CaptionHandle({ h }: { h: number }) {
+  const on = useUi((s) => s.panel === 'script' && s.script === 'captions'), c = useFilm((s) => s.film.captions), from = useRef<{ y: number; at: number } | null>(null);
+  if (!on || !c?.on) return null;
+  const put = (y: number) => setCaptions({ y: Math.min(0.92, Math.max(0.08, y)) }, 'y');
+  return (
+    <button type="button" className="caption-handle" role="slider" aria-label="Caption height" aria-orientation="vertical" aria-valuemin={8} aria-valuemax={92} aria-valuenow={Math.round((1 - c.y) * 100)} style={{ top: (c.y ?? CAPTIONS.y) * h }}
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); from.current = { y: e.clientY, at: c.y }; }} onPointerMove={(e) => { if (e.buttons && from.current) put(from.current.at + (e.clientY - from.current.y) / h); }} onPointerUp={() => { from.current = null; }}
+      onKeyDown={(e) => { const d = e.key === 'ArrowUp' ? -0.01 : e.key === 'ArrowDown' ? 0.01 : 0; if (d) { e.preventDefault(); e.stopPropagation(); put(c.y + d); } }} />
   );
 }

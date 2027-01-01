@@ -1,7 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { JOINS, joinById, layout, type Placed } from '../../engine/film.ts';
 import type { Shot } from '../../engine/types.ts';
-import { moveShot, patchShot, removeShot, select, setJoin, useFilm } from '../state/film.ts';
+import { moveShot, removeShot, select, setJoin, useFilm } from '../state/film.ts';
+import { setLength } from '../state/script.ts';
+import { cues, plainLine } from '../../engine/narration.ts';
+import { stateOf, timingFor, useVoice } from '../play/voice.ts';
 import { ui, useUi } from '../state/ui.ts';
 import { now, onTime, pause, seekFilm, usePlayer } from '../play/player.ts';
 import { useMusic } from '../play/music.ts';
@@ -38,6 +41,7 @@ export function Timeline() {
             {drop !== null && <i className="drop-line" style={{ left: drop * scale }} />}
             <button type="button" className="clip-add" style={{ left: lay.total * scale + 8 }} aria-label="Add a shot" title="Add a shot" onClick={() => ui({ panel: 'pictures' })}><Icon name="plus" /></button>
           </div>
+          {film.shots.some((s) => s.line) && <VoiceLane scale={scale} lay={lay} />}
           {film.music && <MusicLane width={lay.total * scale} scale={scale} total={lay.total} />}
           <div className="playhead" ref={head} style={{ transform: `translateX(${now() * scale}px)` }} />
         </div>
@@ -61,7 +65,7 @@ function Clip({ p, scale, on, onDrop, all, beats }: { p: Placed; scale: number; 
     const r = e.currentTarget.parentElement!.getBoundingClientRect(); let d = Math.round(((e.clientX - r.left) / scale) * 10) / 10;
     // With music under the film, the end of a shot snaps to the beat.
     const near = beats?.map((b) => b - offset - p.start).find((b) => Math.abs(b - (e.clientX - r.left) / scale) < 7 / scale); if (near !== undefined) d = Math.round(near * 1000) / 1000;
-    patchShot((s) => ({ duration: Math.min(s.clip ? 30 : 60, Math.max(0.5, d)) }), 'duration', shot.id);
+    setLength(shot.id, Math.min(shot.clip ? 30 : 60, Math.max(0.5, d)));
   };
   const n = Math.max(1, Math.min(8, Math.round(w / (STRIP * 1.5))));
   return (
@@ -71,7 +75,7 @@ function Clip({ p, scale, on, onDrop, all, beats }: { p: Placed; scale: number; 
         <span className="clip-frames">{shot.clip ? <span className="clip-video"><Icon name="film" size={18} /></span> : Array.from({ length: n }, (_, i) => <TileCanvas key={i} spec={{ kind: 'frame', shot, t: (i + 0.5) / n }} />)}</span>
         <span className="clip-foot">{chips(shot).map((c, i) => <i key={i} style={{ background: c }} />)}<span>{shotLabel(shot)}</span></span>
       </button>
-      <span className="clip-trim" role="slider" aria-label={`Length of ${shotLabel(shot)}`} aria-valuenow={shot.duration} aria-valuetext={seconds(shot.duration)} tabIndex={on ? 0 : -1} onPointerDown={(e) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); select(shot.id); }} onPointerMove={trim} onKeyDown={(e) => { const d = e.key === 'ArrowRight' ? 0.1 : e.key === 'ArrowLeft' ? -0.1 : 0; if (d) { e.preventDefault(); e.stopPropagation(); patchShot((s) => ({ duration: Math.max(0.5, Math.round((s.duration + d) * 10) / 10) }), 'duration', shot.id); } }} />
+      <span className="clip-trim" role="slider" aria-label={`Length of ${shotLabel(shot)}`} aria-valuenow={shot.duration} aria-valuetext={seconds(shot.duration)} tabIndex={on ? 0 : -1} onPointerDown={(e) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); select(shot.id); }} onPointerMove={trim} onKeyDown={(e) => { const d = e.key === 'ArrowRight' ? 0.1 : e.key === 'ArrowLeft' ? -0.1 : 0; if (d) { e.preventDefault(); e.stopPropagation(); setLength(shot.id, Math.max(0.5, Math.round((shot.duration + d) * 10) / 10)); } }} />
     </div>
   );
 }
@@ -100,4 +104,14 @@ function MusicLane({ width, scale, total }: { width: number; scale: number; tota
     for (const b of music.beats) { const x = (b - film.offset) * scale * dpr; if (x >= 0 && x < w) g.fillRect(Math.round(x), 0, Math.max(1, dpr * 0.8), music.bars.has(b) ? h * 0.34 : h * 0.16); }
   }, [music, width, film.offset, film.volume, total, scale]);
   return <button type="button" className="music-lane" style={{ width }} onClick={() => ui({ panel: 'sound' })} aria-label={`Music: ${film.name}`}><canvas ref={ref} /><span>{film.name}</span></button>;
+}
+
+/** What is said, where it is said. A line that is still being read is shown hatched. */
+function VoiceLane({ scale, lay }: { scale: number; lay: ReturnType<typeof layout> }) {
+  const film = useFilm((s) => s.film), takes = useVoice((s) => s.takes), shotId = useFilm((s) => s.shotId), list = useMemo(() => cues(film, timingFor(film), lay), [film, takes, lay]);
+  return (
+    <div className="voice-lane" style={{ width: lay.total * scale }} aria-label="Voice">
+      {list.map((c) => <button key={c.placed.shot.id} type="button" data-state={stateOf(film, c.placed.shot, takes)} data-on={c.placed.shot.id === shotId || undefined} style={{ left: c.at * scale, width: Math.max(6, c.timing.duration * scale) }} title={plainLine(c.placed.shot.line ?? '')} onClick={() => { select(c.placed.shot.id); ui({ panel: 'script', script: 'lines' }); }}><span>{plainLine(c.placed.shot.line ?? '')}</span></button>)}
+    </div>
+  );
 }

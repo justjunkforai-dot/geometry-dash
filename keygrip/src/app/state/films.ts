@@ -24,6 +24,11 @@ async function save(film: Film) {
     prefs.set('film', film.id);
   } catch (e) { if (useFilms.getState().saved !== 'no') problem(e); useFilms.setState({ saved: 'no' }); }
 }
+/** Saves a film that is not open, for videos made in the background. */
+export async function storeFilm(film: Film) {
+  if (server()) await api(`api/projects/${film.id}`, { method: 'PUT', json: { name: film.name, data: film } }); else await db.put('films', film.id, film);
+  useFilms.setState((s) => ({ films: [film, ...s.films.filter((f) => f.id !== film.id)] }));
+}
 export async function deleteFilm(id: string) {
   if (server()) await api(`api/projects/${id}`, { method: 'DELETE' }); else await db.remove('films', id);
   useFilms.setState((s) => ({ films: s.films.filter((f) => f.id !== id) }));

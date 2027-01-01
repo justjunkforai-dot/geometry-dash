@@ -7,6 +7,7 @@ import { layout } from '../../engine/film.ts';
 import { LENS } from '../../engine/shot.ts';
 import type { Adjust, Aspect, Film, Layer, Shot, SpeedId } from '../../engine/types.ts';
 import { duplicateShot, edit, patchShot, removeShot, useFilm, useShot } from '../state/film.ts';
+import { setLength } from '../state/script.ts';
 import { onTime } from '../play/player.ts';
 import { toast, ui } from '../state/ui.ts';
 import { Button, Choice, EditableName, Empty, Group, seconds, Slider, Toggle } from './controls.tsx';
@@ -57,7 +58,7 @@ const curvePath = (id: SpeedId, curve: [number, number][], w: number, h: number,
 function Pace({ shot }: { shot: Shot }) {
   return (
     <Group title="Speed">
-      <Slider label="Length" value={shot.duration} min={0.5} max={Math.max(12, Math.ceil(shot.duration))} step={0.1} show={seconds} onChange={(duration) => patchShot({ duration }, 'duration')} />
+      <Slider label="Length" value={shot.duration} min={0.5} max={Math.max(12, Math.ceil(shot.duration))} step={0.1} show={seconds} onChange={(duration) => setLength(shot.id, duration)} />
       <div className="speeds" role="radiogroup" aria-label="Speed curve">{SPEEDS.map((s) => (
         <button key={s.id} type="button" role="radio" aria-checked={shot.speed === s.id} title={`${s.label}. ${s.hint}`} onClick={() => patchShot((x) => ({ speed: s.id, ...(s.id === 'custom' && x.speed !== 'custom' ? { curve: [0, 0.25, 0.5, 0.75, 1].map((t) => [t, Math.min(1, Math.max(0, speedAt(x.speed, t, x.curve)))] as [number, number]) } : null) }))}>
           <svg viewBox="0 0 44 28" aria-hidden="true"><path d={curvePath(s.id, shot.curve, 44, 28, 4)} /></svg><span>{s.label}</span>

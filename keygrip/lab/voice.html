@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><title>voice</title><script type="module">
+import { speak } from '../src/engine/voice/client.ts';
+window.say = async (t, v, s = 1) => { const t0 = performance.now(), r = await speak(t, v, s); let bin = ''; const b = new Uint8Array(r.pcm.buffer); for (let i = 0; i < b.length; i += 8192) bin += String.fromCharCode(...b.subarray(i, i + 8192)); return { ms: Math.round(performance.now() - t0), words: r.words, rate: r.rate, pcm: btoa(bin) }; };
+document.title = 'ready';
+</script>

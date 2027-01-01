@@ -49,9 +49,9 @@ export function newFilm(name = 'Untitled film'): Film {
 
 /**
  * Retimes shots so every cut lands on a beat. Each shot gets the nearest whole number of beats to the length it has now,
- * at least one. Returns new durations in order.
+ * at least one, and never less than `least`. Returns new durations in order.
  */
-export function onBeat(film: Film, beats: number[], offset: number): number[] {
+export function onBeat(film: Film, beats: number[], offset: number, least: number[] = []): number[] {
   const grid = beats.map((b) => b - offset).filter((b) => b > 0.02), { placed } = layout(film), out: number[] = [];
   if (grid.length < 2) return film.shots.map((s) => s.duration);
   const step = (grid[grid.length - 1] - grid[0]) / (grid.length - 1);
@@ -63,7 +63,7 @@ export function onBeat(film: Film, beats: number[], offset: number): number[] {
     const want = start + p.shot.duration - p.overlap / 2;
     let i = from, best = from;
     for (; i < from + 400 && beat(i) < want + step * 2; i++) if (Math.abs(beat(i) - want) < Math.abs(beat(best) - want)) best = i;
-    while (beat(best) + p.overlap / 2 - start < Math.max(0.4, p.overlap * 2.3)) best++;
+    while (beat(best) + p.overlap / 2 - start < Math.max(0.4, p.overlap * 2.3, least[p.index] ?? 0) - 1e-3) best++;
     const d = Math.round((beat(best) + p.overlap / 2 - start) * 1000) / 1000;
     out.push(d); from = best + 1; start += d - p.overlap;
   }

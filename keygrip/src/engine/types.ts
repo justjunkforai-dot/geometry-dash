@@ -61,6 +61,12 @@ export interface Shot {
   titles: Title[];
   sound: { on: boolean; volume: number };
   seed: number;
+  /** What the narrator says during this shot. The shot then lasts as long as the line takes to say. */
+  line?: string;
+  /** Seconds of quiet the person added after the line. */
+  pause?: number;
+  /** What the writer wanted to see here, kept so another picture can be found or made later. */
+  brief?: { picture: string; search: string };
   /** Set when the source is a video: the shot plays this part of it instead of filming a photo. */
   clip?: { start: number; length: number; width: number; height: number };
 }
@@ -76,6 +82,18 @@ export interface Music {
   offset: number;
   volume: number;
 }
+/** Who reads the lines: `local:<voice>` runs in the browser, `eleven:<id>` goes through the server. */
+export interface Narration { voice: string; speed: number; volume: number }
+export type CaptionStyle = 'punch' | 'marker' | 'single' | 'karaoke' | 'tape' | 'quiet';
+export interface Captions {
+  on: boolean;
+  style: CaptionStyle;
+  /** Colour of the word being spoken. */
+  accent: string;
+  /** Height of the text in frame, 0 top to 1 bottom. */
+  y: number;
+  size: number;
+}
 /** What the user is making: shots in order, sharing one frame shape. */
 export interface Film {
   id: string;
@@ -86,6 +104,12 @@ export interface Film {
   /** Keyed by the shot the transition follows. */
   joins: Record<string, Join>;
   music: Music | null;
+  narration?: Narration;
+  captions?: Captions;
+  /** Words for the platforms, written along with the script. */
+  post?: Post;
+  /** The channel it was made for. */
+  channel?: string;
   updatedAt: number;
 }
 
@@ -210,6 +234,8 @@ export interface ServerStatus {
   /** Whether each integration has a key. Keys themselves never leave the server. */
   fal: boolean;
   claude: boolean;
+  elevenlabs: boolean;
+  pexels: boolean;
   /** True when the server wants a password before doing anything. */
   locked: boolean;
 }
@@ -227,3 +253,61 @@ export interface PlannedShot {
   duration: number;
 }
 export interface Plan { title: string; logline: string; shots: PlannedShot[] }
+
+/* ---- Story videos: a narrated script with a picture for every line ---- */
+
+export interface StoryBrief {
+  /** What the video is about, or the full script when `verbatim` is set. */
+  topic: string;
+  verbatim?: boolean;
+  /** Target length when spoken. */
+  seconds: number;
+  /** The channel's subject, voice and audience in the user's own words. */
+  channel?: string;
+  tone?: string;
+}
+export interface StoryLine {
+  /** One spoken sentence or clause. */
+  say: string;
+  /** What is in frame, written as an image prompt: a scene, never words or logos. */
+  picture: string;
+  /** Two to four plain words that find such a picture in a stock library. */
+  search: string;
+  move: string;
+  effect: string | null;
+}
+export interface Post { titles: string[]; description: string; tags: string[] }
+export interface Story { title: string; lines: StoryLine[]; look: string; music: string | null; post: Post }
+export interface Idea { title: string; hook: string }
+
+/** Free pictures found on the web. Importing one turns it into an asset whose recipe keeps the credit. */
+export type StockSource = 'pexels' | 'openverse' | 'commons' | 'nasa';
+export interface StockPicture {
+  id: string;
+  source: StockSource;
+  title: string;
+  thumb: string;
+  width: number; height: number;
+  author: string;
+  license: string;
+  /** True when the licence asks for the author to be named wherever the video is posted. */
+  mustCredit: boolean;
+  page: string;
+}
+/** Where each spoken word starts and ends, in seconds. */
+export interface SpokenWord { text: string; at: number; end: number }
+
+/** Everything that makes videos of one channel look and sound alike. */
+export interface Kit {
+  narration: Narration;
+  captions: Captions;
+  shape: Aspect;
+  /** `auto` lets the writer choose; otherwise a score id, or null for none. */
+  music: string | null;
+  musicVolume: number;
+  look: string;
+  cuts: 'hard' | 'soft' | 'mixed';
+  seconds: number;
+  pictures: 'stock' | 'make' | 'mine';
+}
+export interface Channel { id: string; name: string; /** Subject, audience and tone, in the owner's words. */ about: string; kit: Kit; ideas: Idea[]; createdAt: number }

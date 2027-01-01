@@ -15,7 +15,7 @@ const close = () => ui({ dialog: null });
 /** The three places of the app. On a phone they move from the top bar into the films sheet. */
 export function Views({ className }: { className: string }) {
   const view = useUi((s) => s.view);
-  return <nav className={className} aria-label="Main">{([['studio', 'Studio'], ['generate', 'Generate'], ['library', 'Library']] as const).map(([id, label]) => <button key={id} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => ui({ view: id, dialog: null })}>{label}</button>)}</nav>;
+  return <nav className={className} aria-label="Main">{([['studio', 'Studio'], ['channels', 'Channels'], ['generate', 'Generate'], ['library', 'Library']] as const).map(([id, label]) => <button key={id} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => ui({ view: id, dialog: null })}>{label}</button>)}</nav>;
 }
 
 export function FilmsDialog() {
@@ -35,14 +35,21 @@ export function FilmsDialog() {
 }
 
 interface KeyState { set: boolean; source: 'env' | 'saved' | null; hint: string }
+type Keys = Record<'claude' | 'fal' | 'pexels' | 'elevenlabs', KeyState>;
+const KEYS: { id: keyof Keys; title: string; hint: string; href: string }[] = [
+  { id: 'claude', title: 'Claude', hint: 'Writes scripts, suggests topics, plans films and writes the post text.', href: 'https://platform.claude.com/settings/keys' },
+  { id: 'pexels', title: 'Pexels', hint: 'A large library of free photos. The key is free too.', href: 'https://www.pexels.com/api/' },
+  { id: 'fal', title: 'fal.ai', hint: 'Hundreds of image and video models. You pay fal for each generation.', href: 'https://fal.ai/dashboard/keys' },
+  { id: 'elevenlabs', title: 'ElevenLabs', hint: 'More voices, including a copy of your own. Billed by ElevenLabs.', href: 'https://elevenlabs.io/app/settings/api-keys' },
+];
 export function KeysDialog() {
-  const [keys, setKeys] = useState<{ fal: KeyState; claude: KeyState } | null>(null);
-  useEffect(() => { api<{ fal: KeyState; claude: KeyState }>('api/keys').then(setKeys, problem); }, []);
-  const save = async (patch: { fal?: string | null; claude?: string | null }) => { try { setKeys(await api('api/keys', { method: 'PUT', json: patch })); await refreshStatus(); toast(Object.values(patch)[0] ? 'Key saved.' : 'Key removed.'); } catch (e) { problem(e); } };
+  const [keys, setKeys] = useState<Keys | null>(null);
+  useEffect(() => { api<Keys>('api/keys').then(setKeys, problem); }, []);
+  const save = async (patch: Partial<Record<keyof Keys, string | null>>) => { try { setKeys(await api('api/keys', { method: 'PUT', json: patch })); await refreshStatus(); toast(Object.values(patch)[0] ? 'Key saved.' : 'Key removed.'); } catch (e) { problem(e); } };
   return (
     <DialogBox title="Keys" onClose={close}>
-      <p>Filming your own photos needs no key. These add video models and the Director. They stay on your server and are never sent to the browser.</p>
-      {keys && <><KeyField name="fal" title="fal.ai" hint="Hundreds of image and video models. You pay fal for each generation." href="https://fal.ai/dashboard/keys" state={keys.fal} onSave={(v) => void save({ fal: v })} /><KeyField name="claude" title="Claude" hint="Plans films and improves prompts." href="https://platform.claude.com/settings/keys" state={keys.claude} onSave={(v) => void save({ claude: v })} /></>}
+      <p>Voices, captions and filming photos need no key. These add more. They stay on your server and are never sent to the browser.</p>
+      {keys && KEYS.map((k) => <KeyField key={k.id} name={k.id} title={k.title} hint={k.hint} href={k.href} state={keys[k.id]} onSave={(v) => void save({ [k.id]: v })} />)}
     </DialogBox>
   );
 }

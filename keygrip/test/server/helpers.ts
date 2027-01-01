@@ -19,6 +19,17 @@ export const cleanUp = () => { for (const dir of made.splice(0)) rmSync(dir, { r
 /** 3 x 2 pixels. */
 export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGM4IeQDQQwwFgAghgRXR2hcXgAAAABJRU5ErkJggg==', 'base64');
 
+/** Runs `handle` on a free port, as a stand-in for somebody else's service. */
+export async function fakeService(handle: (request: IncomingMessage, url: URL, text: string) => { status?: number; headers?: Record<string, string>; body?: unknown }) {
+  const server = createServer(async (request, response) => {
+    const { status = 200, headers = {}, body: answer } = handle(request, new URL(request.url!, 'http://fake'), String(await body(request)));
+    const raw = Buffer.isBuffer(answer);
+    response.writeHead(status, { ...(raw ? {} : { 'content-type': 'application/json' }), ...headers }).end(raw ? answer : JSON.stringify(answer ?? null));
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, async close() { server.closeAllConnections(); await new Promise((done) => server.close(done)); } };
+}
+
 export const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 export function video(name: string, ...options: string[]): Buffer {
   const file = path.join(folder(), name);
@@ -104,7 +115,8 @@ interface Setup extends Partial<Omit<AppOptions, 'config' | 'env'>> { fal?: Fake
 /** A real HTTP server on a free port: cookies, ranges, streams and aborts only behave truthfully over a socket. */
 export async function start({ fal, data = folder(), env = {}, ...options }: Setup = {}) {
   const nowhere = 'http://127.0.0.1:9';
-  const all = { KEYGRIP_DATA: data, FAL_QUEUE_URL: fal?.url ?? nowhere, FAL_REST_URL: fal?.url ?? nowhere, FAL_API_URL: fal?.url ?? nowhere, FAL_SCHEMA_URL: fal?.url ?? nowhere, ...(fal ? { FAL_KEY: KEY } : {}), ...env };
+  const all = { KEYGRIP_DATA: data, FAL_QUEUE_URL: fal?.url ?? nowhere, FAL_REST_URL: fal?.url ?? nowhere, FAL_API_URL: fal?.url ?? nowhere, FAL_SCHEMA_URL: fal?.url ?? nowhere,
+    PEXELS_URL: nowhere, OPENVERSE_URL: nowhere, COMMONS_URL: nowhere, NASA_URL: nowhere, ELEVENLABS_URL: nowhere, ...(fal ? { FAL_KEY: KEY } : {}), ...env };
   const config = { ...loadConfig(all), dist: path.join(data, 'dist'), poll: { first: 15, max: 40, deadline: 60_000 } };
   const app = createApp({ config, env: all, ...options });
   let port = 0;

@@ -8,28 +8,32 @@ import { api, useLibrary } from '../state/library.ts';
 import { openFilm, useFilm } from '../state/film.ts';
 import { SAMPLES, sampleById, sampleUrl } from '../state/samples.ts';
 import { problem, toast, ui } from '../state/ui.ts';
-import { play, setSound } from '../play/player.ts';
+import { play, playWhenSpoken, setSound } from '../play/player.ts';
 import { SCORES } from '../play/music.ts';
 import { fromPlan, fromTemplate, TEMPLATES } from '../templates.ts';
 import { Button, Choice, DialogBox, seconds, Toggle } from './controls.tsx';
+import { StoryMaker } from './Story.tsx';
 import { Icon } from './icons.tsx';
 import { SHAPES } from './Inspector.tsx';
 import { FileButton, takeFiles, Thumb } from './Pictures.tsx';
 import { movePatch, effectPatch } from './patches.ts';
 
-type Mode = 'template' | 'idea';
+type Mode = 'story' | 'template' | 'idea';
 export function DirectorDialog() {
-  const film = useFilm((s) => s.film), assets = useLibrary((s) => s.assets), [mode, setMode] = useState<Mode>('template');
-  const [pictures, setPictures] = useState<string[]>(() => [...new Set(film.shots.map((s) => s.source))]), close = () => ui({ dialog: null });
+  const film = useFilm((s) => s.film), assets = useLibrary((s) => s.assets), [mode, setMode] = useState<Mode>('story');
+  const [pictures, setPictures] = useState<string[]>(() => (useFilm.getState().untouched ? SAMPLES.slice(0, 6).map((s) => `sample:${s.id}`) : [...new Set(film.shots.map((s) => s.source))])), close = () => ui({ dialog: null });
   const pick = (s: string) => setPictures((p) => (p.includes(s) ? p.filter((x) => x !== s) : [...p, s]));
-  const open = async (make: Promise<import('../../engine/types.ts').Film>) => { try { openFilm(await make, false); close(); ui({ view: 'studio', loop: 'film', join: null, panel: 'moves' }); play(); toast('Your film is on the timeline. Everything in it can be changed.', { action: { label: 'Turn sound on', run: () => void setSound(true) } }); } catch (e) { problem(e); } };
-  return (
-    <DialogBox title="Make a film" wide onClose={close}>
-      <section className="pick"><header><h3>Pictures, in order</h3><FileButton kind="quiet" onFiles={(f) => void takeFiles(f, 'library').then((a) => setPictures((p) => [...p, ...a.map((x) => `asset:${x.id}`)]))}>Add</FileButton></header>
+  const open = async (make: Promise<import('../../engine/types.ts').Film>, story = false) => { try { openFilm(await make, false); close(); ui({ view: 'studio', loop: 'film', join: null, ...(story ? { panel: 'script' as const, script: 'lines' as const } : { panel: 'moves' as const }) }); if (story) { void setSound(true, false); playWhenSpoken(); toast('Your film is on the timeline. It plays as soon as it has been spoken.'); } else { play(); toast('Your film is on the timeline. Everything in it can be changed.', { action: { label: 'Turn sound on', run: () => void setSound(true) } }); } } catch (e) { problem(e); } };
+  const picks = (
+      <section className="pick"><header><h3>{mode === 'story' ? 'Your pictures, in order' : 'Pictures, in order'}</h3><FileButton kind="quiet" onFiles={(f) => void takeFiles(f, 'library').then((a) => setPictures((p) => [...p, ...a.map((x) => `asset:${x.id}`)]))}>Add</FileButton></header>
         <div className="pick-row">{[...assets.map((a) => ({ source: `asset:${a.id}`, label: a.name, node: <Thumb asset={a} /> })), ...SAMPLES.map((s) => ({ source: `sample:${s.id}`, label: s.label, node: <span className="thumb"><img src={sampleUrl(s.id)} alt="" loading="lazy" /></span> }))].map((x) => { const n = pictures.indexOf(x.source); return <button key={x.source} type="button" className="pick-item" aria-pressed={n >= 0} aria-label={x.label} title={x.label} onClick={() => pick(x.source)}>{x.node}{n >= 0 && <b>{n + 1}</b>}</button>; })}</div>
       </section>
-      <div className="tabs" role="tablist"><button type="button" role="tab" aria-selected={mode === 'template'} onClick={() => setMode('template')}>Use a template</button><button type="button" role="tab" aria-selected={mode === 'idea'} onClick={() => setMode('idea')}>Describe it to Claude</button></div>
-      {mode === 'template' ? <Templates pictures={pictures} onMake={open} /> : <Idea pictures={pictures} onMake={open} />}
+  );
+  return (
+    <DialogBox title="Make a film" wide onClose={close}>
+      <div className="tabs" role="tablist">{([['story', 'Story with a voice'], ['template', 'Template'], ['idea', 'Shot list']] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => setMode(id)}>{label}</button>)}</div>
+      {mode !== 'story' && picks}
+      {mode === 'story' ? <StoryMaker pictures={pictures} picks={picks} onMake={(f) => void open(f, true)} /> : mode === 'template' ? <Templates pictures={pictures} onMake={open} /> : <Idea pictures={pictures} onMake={open} />}
     </DialogBox>
   );
 }
