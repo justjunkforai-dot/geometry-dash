@@ -1,0 +1,8 @@
+node_modules/
+dist/
+public/models/
+public/ort/
+data/
+.env
+*.local
+test-output/

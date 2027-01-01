@@ -1,0 +1,5 @@
+export type { MotionTrack, SoundSpec } from './types.ts';
+export type { Beats } from './beats.ts';
+export type { Music } from './mix.ts';
+export { scheduleShot, renderSound } from './mix.ts';
+export { detectBeats } from './beats.ts';
