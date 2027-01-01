@@ -1,13 +1,12 @@
 import { clamp } from '../math.ts';
 import { camera } from './camera.ts';
 import { RECIPES } from './effects.ts';
-import { limit } from './limiter.ts';
+import { CEILING, limit } from './limiter.ts';
 import { material } from './material.ts';
-import { board } from './stage.ts';
+import { board, summing } from './stage.ts';
 import type { SoundSpec } from './types.ts';
 
 const TAIL = 1.6;
-const CEILING = 10 ** (-1 / 20);
 
 /** Straight up to 0.7, then bends and never passes 0.96. Input is scaled by half so the curve covers twice full scale. */
 const CLIP = Float32Array.from({ length: 4097 }, (_, i) => {
@@ -24,13 +23,17 @@ export function scheduleShot(ctx: BaseAudioContext, out: AudioNode, spec: SoundS
   if (!(duration > 0) || !(spec.volume > 0) || offset >= end - 0.02) return { stop() {} };
   const start = Math.max(when, ctx.currentTime), skip = Math.max(0, offset), finish = start + end - skip;
 
-  const bus = ctx.createGain(), send = ctx.createGain(), hall = ctx.createConvolver(), glue = ctx.createDynamicsCompressor();
+  const bus = ctx.createGain(), dry = ctx.createGain(), wet = ctx.createGain(), send = ctx.createGain(), hall = ctx.createConvolver(), glue = ctx.createDynamicsCompressor();
   const floor = ctx.createBiquadFilter(), trim = ctx.createGain(), clip = ctx.createWaveShaper(), level = ctx.createGain(), gate = ctx.createGain();
   hall.buffer = material(ctx).reverb;
   floor.type = 'highpass'; floor.frequency.value = 30; floor.Q.value = -3;
   glue.threshold.value = -20; glue.knee.value = 16; glue.ratio.value = 2.5; glue.attack.value = 0.008; glue.release.value = 0.22;
   trim.gain.value = 0.5; clip.curve = CLIP;
-  send.connect(hall).connect(bus);
+  // Filters and reverb start over when their channel count changes, which would cut their ringing off as voices end.
+  for (const node of [hall, floor, glue]) { node.channelCount = 2; node.channelCountMode = 'explicit'; }
+  send.connect(hall).connect(wet);
+  const add = summing(ctx, bus);
+  add(dry); add(wet);
   bus.connect(floor).connect(glue).connect(trim).connect(clip).connect(level).connect(gate).connect(out);
 
   const fade = Math.min(finish - start, tail > 0.1 ? tail * 0.5 : 0.03);
@@ -39,14 +42,14 @@ export function scheduleShot(ctx: BaseAudioContext, out: AudioNode, spec: SoundS
   level.gain.setValueAtTime(spec.volume, Math.max(start + 0.013, finish - fade));
   level.gain.linearRampToValueAtTime(0, finish);
 
-  const desk = board(ctx, bus, send, { when: start, offset: skip, duration, tail, seed: spec.seed });
+  const desk = board(ctx, dry, send, { when: start, offset: skip, duration, tail, seed: spec.seed });
   camera(desk.stage('camera', 0.8, 1), spec.motion);
   for (const { id, amount } of spec.effects) {
     const recipe = Object.hasOwn(RECIPES, id) ? RECIPES[id] : undefined, strength = clamp(amount, 0, 1.5);
     if (recipe && strength > 0) recipe.play(desk.stage(id, recipe.level * strength, strength));
   }
 
-  const release = () => { gate.disconnect(); bus.disconnect(); send.disconnect(); };
+  const release = () => { gate.disconnect(); bus.disconnect(); dry.disconnect(); send.disconnect(); };
   let over = false;
   desk.onEnd(() => {
     // The reverb still rings after the last source; let it finish before letting go of the graph.
@@ -92,7 +95,13 @@ export interface Music {
 export async function renderSound(items: { spec: SoundSpec; at: number }[], duration: number, music?: Music, sampleRate = 48000): Promise<AudioBuffer> {
   const length = Math.max(1, Math.round(duration * sampleRate));
   const ctx = new OfflineAudioContext(2, length, sampleRate);
-  for (const { spec, at } of items) if (at < duration) scheduleShot(ctx, ctx.destination, spec, Math.max(0, at), Math.max(0, -at));
+  const add = summing(ctx, ctx.destination);
+  for (const { spec, at } of items) {
+    if (at >= duration) continue;
+    const shot = ctx.createGain();
+    add(shot);
+    scheduleShot(ctx, shot, spec, Math.max(0, at), Math.max(0, -at));
+  }
   const mix = await ctx.startRendering();
   const channels = [mix.getChannelData(0), mix.getChannelData(1)];
 

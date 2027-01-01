@@ -196,15 +196,16 @@ export class Renderer {
       return t;
     };
     const packed = new Float32Array(n * 4);
-    let x0 = m.w, y0 = m.h, x1 = 0, y1 = 0;
+    const iw = m.w - 2 * m.padX, ih = m.h - 2 * m.padY, cols = new Uint32Array(iw), rows = new Uint32Array(ih);
     for (let i = 0; i < n; i++) {
       packed[i * 4] = m.front[i]; packed[i * 4 + 1] = m.back[i]; packed[i * 4 + 2] = m.cut[i] / 255; packed[i * 4 + 3] = m.subject[i] / 255;
-      if (m.subject[i] > 128) { const x = i % m.w, y = (i / m.w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (m.subject[i] > 128) { const x = i % m.w - m.padX, y = ((i / m.w) | 0) - m.padY; if (x >= 0 && x < iw && y >= 0 && y < ih) { cols[x]++; rows[y]++; } }
     }
     let mid: WebGLTexture | null = null;
-    if (m.midOn.some((v) => v > 0)) { const two = new Float32Array(n * 2); for (let i = 0; i < n; i++) { two[i * 2] = m.mid[i]; two[i * 2 + 1] = m.midOn[i] / 255; } mid = this.texture(m.w, m.h, gl.RG16F, gl.RG, gl.FLOAT, two); }
-    const iw = m.w - 2 * m.padX, ih = m.h - 2 * m.padY;
-    const box: Gpu['box'] = x1 > x0 ? [(x0 - m.padX) / iw, (y0 - m.padY) / ih, (x1 - m.padX) / iw, (y1 - m.padY) / ih] : [0.3, 0.3, 0.7, 0.85];
+    if (m.midOn.some((v) => v > 0)) { const iw = m.w - 2 * m.padX, ih = m.h - 2 * m.padY, four = new Float32Array(n * 4); for (let i = 0; i < n; i++) { four[i * 4] = m.mid[i]; four[i * 4 + 1] = m.midOn[i] / 255; four[i * 4 + 2] = m.shiftX[i] / iw; four[i * 4 + 3] = m.shiftY[i] / ih; } mid = this.texture(m.w, m.h, gl.RGBA16F, gl.RGBA, gl.FLOAT, four); }
+    // The margin holds a mirrored copy of the photo, so only the photo itself counts. Stray specks do not.
+    const span = (counts: Uint32Array, least: number) => [counts.findIndex((n) => n > least), counts.findLastIndex((n) => n > least)], [x0, x1] = span(cols, ih * 0.01), [y0, y1] = span(rows, iw * 0.01);
+    const box: Gpu['box'] = x0 >= 0 && y0 >= 0 && x1 > x0 && y1 > y0 ? [x0 / iw, y0 / ih, x1 / iw, y1 / ih] : [0.3, 0.3, 0.7, 0.85];
     const g: Gpu = { front: picture(scene.front, gl.MIRRORED_REPEAT), back: picture(scene.back), maps: this.texture(m.w, m.h, gl.RGBA16F, gl.RGBA, gl.FLOAT, packed), mid, box, bytes: 0 };
     this.scenes.set(scene, g);
     while (this.scenes.size > 8) this.release(this.scenes.keys().next().value!);
@@ -328,12 +329,12 @@ export class Renderer {
     let color = main.tex[0]; const data = main.tex[1];
 
     /* full-screen effects */
-    const screens = effects.filter((e) => e.fx.screen), title = r.title ?? null;
+    const screens = effects.filter((e) => e.fx.screen && !e.fx.lens), lens = effects.filter((e) => e.fx.screen && e.fx.lens), title = r.title ?? null;
     if (screens.length || title) {
       const out = this.target(`scr${tier}`, w, h);
       if (title) this.uploadTitle(title);
       const p = this.screenProgram(screens.map((e) => e.fx)), sp: Record<string, Value> = {}; screens.forEach((e, i) => { sp[`uP${i}`] = P(e.amount); });
-      this.screen(out.fbo, w, h); this.use(p, { ...scn, ...sp, uColor: color, uData: data, uTitle: this.titleTex ?? g.front, uHasTitle: title ? 1 : 0 }); this.blit();
+      this.screen(out.fbo, w, h); this.use(p, { ...scn, ...sp, uColor: color, uData: data, uTitle: this.titleTex ?? g.front, uHasTitle: title ? 1 : 0, uFront: g.front, uBack: g.back }); this.blit();
       color = out.tex[0];
     }
 
@@ -356,7 +357,13 @@ export class Renderer {
       }
       gl.disable(gl.BLEND);
     }
-    return target.tex[0];
+    if (!lens.length) return target.tex[0];
+
+    /* effects that are the camera itself come last, so they see the particles too */
+    const seen = this.target(`lens${tier}`, w, h), sp: Record<string, Value> = {}; lens.forEach((e, i) => { sp[`uP${i}`] = P(e.amount); });
+    this.screen(seen.fbo, w, h);
+    this.use(this.screenProgram(lens.map((e) => e.fx)), { ...scn, ...sp, uColor: target.tex[0], uData: data, uTitle: g.front, uHasTitle: 0, uFront: g.front, uBack: g.back }); this.blit();
+    return seen.tex[0];
   }
 
   private bloom(src: WebGLTexture, w: number, h: number, tier: number): WebGLTexture {
@@ -392,7 +399,7 @@ export class Renderer {
   private particleProgram(key: string, s: Particles): Program { return this.program(`particles:${key}`, () => G.PARTICLE_VERT.replace('//VERTEX_FUNC', s.vertex), () => G.PARTICLE_FRAG.replace('//FRAGMENT_FUNC', s.fragment)); }
 
   /** Compiles ahead of time so the first frame with a new effect does not stutter. */
-  warm(shot: Shot) { const fx = shot.effects.map((l) => effectById.get(l.id)).filter((f): f is Effect => !!f); this.meshProgram(fx); const s = fx.filter((f) => f.screen); if (s.length) this.screenProgram(s); for (const f of fx) f.particles?.forEach((p, i) => this.particleProgram(`${f.id}.${i}`, p)); }
+  warm(shot: Shot) { const fx = shot.effects.map((l) => effectById.get(l.id)).filter((f): f is Effect => !!f); this.meshProgram(fx); for (const s of [fx.filter((f) => f.screen && !f.lens), fx.filter((f) => f.screen && f.lens)]) if (s.length) this.screenProgram(s); for (const f of fx) f.particles?.forEach((p, i) => this.particleProgram(`${f.id}.${i}`, p)); }
 
   dispose() { this.gl.getExtension('WEBGL_lose_context')?.loseContext(); }
 }

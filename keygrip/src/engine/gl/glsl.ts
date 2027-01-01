@@ -56,7 +56,7 @@ struct Vertex{vec2 uv;float disp;float subject;float layer;};
 void main(){
   vec4 m=textureLod(uMaps,aUv,0.);
   float d=uLayer>.75?m.r:m.g;
-  if(uLayer>.25&&uLayer<.75){vec2 k=textureLod(uMid,aUv,0.).rg;d=m.b>.5&&m.r-k.r<.16?m.r:k.r;}
+  if(uLayer>.25&&uLayer<.75)d=textureLod(uMid,aUv,0.).r;
   vUv=(aUv-.5)/uInner+.5; vDisp=d;
   vec3 w=placeAt(vUv,izOf(d));
   Vertex v=Vertex(vUv,d,m.a,step(.25,uLayer));
@@ -80,7 +80,7 @@ vec3 normalAt(vec2 puv,float d){
   if(abs(l-d)<.03&&abs(r-d)<.03)dx=(r-l)*.5; if(abs(t-d)<.03&&abs(b-d)<.03)dy=(b-t)*.5;
   vec2 st=e/uInner; vec3 P=placeAt(vUv,izOf(d));
   vec3 n=cross(placeAt(vUv+vec2(0,st.y),izOf(d+dy))-P,placeAt(vUv+vec2(st.x,0),izOf(d+dx))-P);
-  return normalize(n.z<0.?-n:n);
+  return normalize(dot(n,P)>0.?-n:n);
 }
 //SURFACE_FUNCS
 void main(){
@@ -88,14 +88,18 @@ void main(){
   vec2 puv=padded(vUv); vec4 m=texture(uMaps,puv);
   float a=1.; vec3 c;
   if(uLayer>.25&&uLayer<.75){
-    vec2 k=texture(uMid,puv).rg; 
-    /* between two near surfaces a stretched sheet looks better than a gap, as long as it never reaches back to the far one */
-    bool gap=m.r-k.r>.16; if(k.g<.97||vDisp<k.r-.035||(gap&&(m.b>.5||vDisp>k.r+.035)))discard;
-    c=texture(uFront,vUv).rgb; m.r=vDisp;
+    /* under a nearer surface this sheet was never photographed: blue and alpha say where to borrow from */
+    vec4 k=texture(uMid,puv); a=clamp((k.g-.5)*2.06,0.,1.); if(a<.04||abs(vDisp-k.r)>.035)discard;
+    
+    /* offsets are whole pixels; blending two of them would land inside the near surface */
+    ivec2 size=textureSize(uMid,0); c=texture(uFront,vUv+texelFetch(uMid,clamp(ivec2(puv*vec2(size)),ivec2(0),size-1),0).ba).rgb;
+    /* what lies tucked behind the subject is not the subject */
+    m.a*=smoothstep(.06,.03,m.r-vDisp); m.r=vDisp;
   }else if(uLayer>.5){
     /* a triangle stretched between near and far belongs to neither; the layer behind has the same picture */
-    if(abs(vDisp-m.r)>.035)discard;
-    a=m.b; if(a<.04)discard;
+    /* only where depth really breaks: a steep slope is still one surface */
+    if(abs(vDisp-m.r)>.035&&(m.b<.97||abs(vDisp-m.r)>.06))discard;
+    a=min(1.,m.b*1.0625); if(a<.04)discard;
     c=texture(uFront,vUv).rgb;
   }else{
     if(abs(vDisp-m.g)>.05)discard;
@@ -153,7 +157,7 @@ void main(){
 
 export const SCREEN_FRAG = /* glsl */ `
 ${SCENE_UNIFORMS}
-uniform sampler2D uColor,uData,uTitle; uniform mat4 uInvView; uniform vec4 uEdges; uniform vec2 uRes; uniform float uHasTitle; in vec2 vQ; out vec4 oColor;
+uniform sampler2D uColor,uData,uTitle,uFront,uBack; uniform mat4 uInvView; uniform vec4 uEdges; uniform vec2 uRes; uniform float uHasTitle; in vec2 vQ; out vec4 oColor;
 struct Screen{vec2 uv;vec2 res;float iz;float subject;vec3 world;vec3 ray;float aspect;};
 vec3 tap(vec2 uv){return textureLod(uColor,uv,0.).rgb;}
 vec2 dataAt(vec2 uv){return textureLod(uData,uv,0.).rg;}

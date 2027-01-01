@@ -2,7 +2,8 @@ import { AudioBufferSource, BufferTarget, Mp4OutputFormat, Output, Quality, Vide
 import type { AudioCodec, VideoCodec } from 'mediabunny';
 import { even, encoderConfig, planVideo } from './config.ts';
 import type { Container, ExportQuality, VideoCodecId, VideoPlan } from './config.ts';
-import { breathe, frameSource } from './frames.ts';
+import { breathe } from './breathe.ts';
+import { frameSource } from './frames.ts';
 import type { FrameSource } from './frames.ts';
 
 export type { ExportQuality, VideoCodecId } from './config.ts';
@@ -42,7 +43,14 @@ const AUDIO: { codec: AudioCodec; name: 'aac' | 'opus' | 'pcm'; bitrate: number 
 const cancelled = () => new DOMException('The export was cancelled.', 'AbortError');
 const isWebKit = () => /apple/i.test(navigator.vendor ?? '') || /\b(iPad|iPhone|iPod)\b/.test(navigator.userAgent);
 
+/** Chromium on Linux and Firefox cannot write AAC themselves, and MP4s with anything else stay silent on many players. */
+async function haveAac(shape: { numberOfChannels: number; sampleRate: number }) {
+  if (await canEncodeAudio('aac', { ...shape, quality: new Quality({ bitrate: 256_000 }) })) return;
+  try { (await import('@mediabunny/aac-encoder')).registerAacEncoder(); } catch { /* the next codec in the list is used instead */ }
+}
+
 async function pickAudio(container: Container, audio: AudioBuffer) {
+  if (container !== 'webm') await haveAac({ numberOfChannels: audio.numberOfChannels, sampleRate: audio.sampleRate });
   for (const option of AUDIO) {
     if (container === 'webm' && option.name !== 'opus') continue;
     const shape = { numberOfChannels: audio.numberOfChannels, sampleRate: audio.sampleRate };

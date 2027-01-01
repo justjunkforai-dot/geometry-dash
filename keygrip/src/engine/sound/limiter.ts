@@ -2,6 +2,9 @@ import type { Channels } from './material.ts';
 
 /** Look-ahead peak limiter on finished audio. Because it sees the whole signal, the ceiling is a guarantee. */
 
+/** A little under -1 dBTP, because meters with longer filters than ours read slightly higher. */
+export const CEILING = 10 ** (-1.2 / 20);
+
 const TAPS = 12, PHASES = [0.25, 0.5, 0.75];
 /** Windowed sinc readings between samples, where the real analogue peak may hide. */
 const KERNELS = PHASES.map((phase) => Float32Array.from({ length: TAPS }, (_, k) => {

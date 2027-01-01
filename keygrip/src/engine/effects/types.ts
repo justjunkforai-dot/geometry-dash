@@ -27,6 +27,8 @@ export interface Effect {
   displace?: string;
   /** `void fx(inout vec3 color, Screen s, vec4 p)`: full-screen pass with depth. */
   screen?: string;
+  /** The screen pass is the camera itself (a sensor, a display), so it also sees rain, sparks and smoke. */
+  lens?: boolean;
   particles?: Particles[];
   /** Water surface height 0..1 from bottom to top of frame at the subject, or null for none. */
   water?: (progress: number, amount: number) => number | null;

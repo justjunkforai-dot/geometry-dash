@@ -40,16 +40,16 @@ async function sounds({ call, page, problems }) {
 
   const all = await Promise.all(ids.map(async (id) => {
     const x = readSound(`${id}.f32`), y = readSound(`${id}-again.f32`);
-    let difference = 0, finite = x.length === y.length;
-    for (let i = 0; i < x.length; i++) { if (!Number.isFinite(x[i])) finite = false; difference = Math.max(difference, Math.abs(x[i] - y[i])); }
-    return { id, finite, difference, peak: decibels(truePeakOf(split(x))), lufs: await loudness(`${id}.f32`), edge: Math.max(level(x, 0, 0.002), level(x, D + 1.598, D + 1.6)) };
+    let difference = 0, apart = -1, finite = x.length === y.length;
+    for (let i = 0; i < x.length; i++) { if (!Number.isFinite(x[i])) finite = false; const d = Math.abs(x[i] - y[i]); if (d && apart < 0) apart = i; difference = Math.max(difference, d); }
+    return { id, finite, difference, apart, peak: decibels(truePeakOf(split(x))), lufs: await loudness(`${id}.f32`), edge: Math.max(level(x, 0, 0.002), level(x, D + 1.598, D + 1.6)) };
   }));
-  for (const r of all) console.log(`        ${r.id.padEnd(13)} ${r.lufs.toFixed(1).padStart(6)} LUFS  ${r.peak.toFixed(1).padStart(6)} dBTP  repeat ${r.difference.toExponential(0)}`);
+  for (const r of all) console.log(`        ${r.id.padEnd(13)} ${r.lufs.toFixed(1).padStart(6)} LUFS  ${r.peak.toFixed(1).padStart(6)} dBTP`);
   const worst = (pick, f = Math.max) => f(...all.map(pick)), name = (test) => all.filter(test).map((r) => r.id).join(', ') || 'none';
   check(all.every((r) => r.finite), 'every sample is a finite number');
   check(worst((r) => r.peak) <= -0.5, `loudest true peak is ${worst((r) => r.peak).toFixed(2)} dBTP`);
   check(all.every((r) => r.lufs > -36 && r.lufs < -13), `loudness runs from ${worst((r) => r.lufs, Math.min)} to ${worst((r) => r.lufs)} LUFS, outside the range: ${name((r) => !(r.lufs > -36 && r.lufs < -13))}`);
-  check(worst((r) => r.difference) < 1e-4, `two runs differ by at most ${worst((r) => r.difference).toExponential(1)}`);
+  check(worst((r) => r.difference) === 0, `two runs are identical to the last bit, except: ${all.filter((r) => r.difference).map((r) => `${r.id} (up to ${r.difference.toExponential(1)} from ${(r.apart / 2 / RATE).toFixed(4)} s)`).join(', ') || 'none'}`);
   check(all.every((r) => r.edge < 0.003), `first and last 2 ms are silent, except: ${name((r) => r.edge >= 0.003)}`);
 
   for (const [id, times] of Object.entries({ confetti: [0.08], explosion: [0.28], shatter: [0.3], shockwave: [0.3], reveal: [0.5], lightning: [0.22, 0.55, 0.62] })) {
@@ -88,6 +88,17 @@ async function sounds({ call, page, problems }) {
   const ducked = readSound('ducked.f32'), plain = readSound('plain.f32'), dip = decibels(tone(ducked, 1.75) / tone(plain, 1.75));
   check(dip < -4 && Math.abs(decibels(tone(ducked, 0.25) / tone(plain, 0.25))) < 1, `music steps back ${(-dip).toFixed(1)} dB under the explosion and not before`);
   check(level(ducked, 5.995, 6) < 0.01 && decibels(truePeakOf(split(ducked))) <= -0.9, 'music fades out at the end and the mix stays below -1 dBTP');
+
+  for (const { id, bpm } of await call('scores')) {
+    const r = await call('score', id, 24, 3, `score-${id}.f32`), x = readSound(`score-${id}.f32`), lufs = await loudness(`score-${id}.f32`), ratio = r.bpm / bpm;
+    check(x.every(Number.isFinite) && decibels(truePeakOf(split(x))) <= -1 && lufs > -18 && lufs < -14, `score ${id}: ${lufs} LUFS, peak ${decibels(truePeakOf(split(x))).toFixed(1)} dBTP, rendered in ${r.ms.toFixed(0)} ms`);
+    check([0.5, 1, 2].some((m) => Math.abs(ratio - m) < 0.01), `its beat is heard at ${r.bpm.toFixed(2)} BPM (written at ${bpm})`);
+    check(level(x, 0, 0.02) > 0.01 && level(x, 23.98, 24) < 0.001 && level(x, 21.5, 22.5) > 0.002, 'it starts on the first sample, rings out and ends in silence');
+    await call('score', id, 24, 3, 'again.f32'); await call('score', id, 24, 4, 'other.f32');
+    const again = readSound('again.f32'), other = readSound('other.f32');
+    check(x.every((v, i) => v === again[i]) && x.some((v, i) => v !== other[i]), 'the same seed repeats it, another seed varies it');
+  }
+  for (const d of [1, 5, 8.3]) { await call('score', 'drift', d, 1, 'again.f32'); const x = readSound('again.f32'); check(x.length === Math.round(d * RATE) * 2 && x.every(Number.isFinite) && level(x, 0, d) > 0.01 && level(x, d - 0.01, d) < 0.002, `a ${d} s score is complete`); }
 
   await page.mouse.click(5, 5);
   const live = await call('live', [{ id: 'fire', amount: 1 }, { id: 'rain', amount: 1 }]);

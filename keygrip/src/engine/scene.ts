@@ -14,7 +14,7 @@ export interface Scene {
 
 /* ---- Compact file format for prepared scenes, so bundled samples open instantly. ---- */
 
-const MAGIC = 0x4b475334;
+const MAGIC = 0x4b475335;
 
 async function pipe(bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
   const out = new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(stream as unknown as ReadableWritablePair<Uint8Array, Uint8Array>));
@@ -24,7 +24,7 @@ async function pipe(bytes: Uint8Array, stream: CompressionStream | Decompression
 /** Disparity is kept at 12 bits and stored as row deltas, which deflate very well. */
 export async function packMaps(m: Maps, subject: Scene['subject']): Promise<Uint8Array> {
   const n = m.w * m.h, head = new Float64Array([MAGIC, m.w, m.h, m.padX, m.padY, subject.x, subject.y, subject.disparity, subject.found ? 1 : 0]);
-  const body = new Uint8Array(n * 10), plane = (src: Float32Array, at: number) => {
+  const body = new Uint8Array(n * 12), plane = (src: Float32Array, at: number) => {
     let prev = 0;
     for (let i = 0; i < n; i++) { const v = Math.round(src[i] * 4095), d = (v - prev) & 0xffff; prev = v; body[at + i] = d & 255; body[at + n + i] = d >> 8; }
   };
@@ -32,7 +32,8 @@ export async function packMaps(m: Maps, subject: Scene['subject']): Promise<Uint
   body.set(m.cut, n * 4);
   for (let i = 0; i < n; i++) body[n * 5 + i] = m.subject[i] & 0xfc;
   // The middle sheet matters in few places; everywhere else it is stored as zero.
-  plane(m.mid.map((v, i) => (m.midOn[i] || m.mid[i] !== m.front[i] ? v : 0)), n * 6); body.set(m.midOn, n * 8); body.set(m.hole, n * 9);
+  plane(m.mid.map((v, i) => (m.midOn[i] || m.mid[i] !== m.front[i] ? Math.max(v, 1 / 4095) : 0)), n * 6); body.set(m.midOn, n * 8); body.set(m.hole, n * 9);
+  body.set(new Uint8Array(m.shiftX.buffer, m.shiftX.byteOffset, n), n * 10); body.set(new Uint8Array(m.shiftY.buffer, m.shiftY.byteOffset, n), n * 11);
   const all = new Uint8Array(head.byteLength + body.length);
   all.set(new Uint8Array(head.buffer), 0); all.set(body, head.byteLength);
   return pipe(all, new CompressionStream('deflate'));
@@ -45,7 +46,7 @@ export async function unpackMaps(bytes: Uint8Array): Promise<{ maps: Maps; subje
   const plane = (at: number) => { const o = new Float32Array(n); let prev = 0; for (let i = 0; i < n; i++) { prev = (prev + (body[at + i] | (body[at + n + i] << 8))) & 0xffff; o[i] = prev / 4095; } return o; };
   const front = plane(0), mid = plane(n * 6);
   for (let i = 0; i < n; i++) if (!mid[i]) mid[i] = front[i];
-  return { maps: { w, h, padX, padY, front, back: plane(n * 2), mid, midOn: body.slice(n * 8, n * 9), cut: body.slice(n * 4, n * 5), hole: body.slice(n * 9, n * 10), subject: body.slice(n * 5, n * 6) }, subject: { x, y, disparity, found: !!found } };
+  return { maps: { w, h, padX, padY, front, back: plane(n * 2), mid, midOn: body.slice(n * 8, n * 9), shiftX: new Int8Array(body.slice(n * 10, n * 11).buffer), shiftY: new Int8Array(body.slice(n * 11, n * 12).buffer), cut: body.slice(n * 4, n * 5), hole: body.slice(n * 9, n * 10), subject: body.slice(n * 5, n * 6) }, subject: { x, y, disparity, found: !!found } };
 }
 
 /** Rebuilds a scene from its three files: the photo, the painted background, and the packed maps. */

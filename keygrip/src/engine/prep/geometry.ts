@@ -26,6 +26,8 @@ export interface Maps {
    * the middle surface, and where to draw it.
    */
   mid: Float32Array; midOn: Uint8Array;
+  /** Where the middle surface runs on underneath a near one: how many pixels away its picture is borrowed from. */
+  shiftX: Int8Array; shiftY: Int8Array;
   /** 255 where the back layer has to be painted in. */
   hole: Uint8Array;
   /** Salient subject, 0..255. */
@@ -239,6 +241,12 @@ function hiddenDepth(d: Float32Array, w: number, h: number) {
 
 /** How far a near surface is carried past its outline: one cell of the coarsest mesh. */
 const SPILL = 13;
+/** The highest opacity stored near an outline; 255 means there is no outline around. */
+export const TORN = 240;
+/** How far the middle surface reaches underneath a near one. Twice this, plus a little, must fit a signed byte. */
+const UNDER = 30;
+/** Pixels this close to an outline are a blend of what lies on either side. */
+const CLEAR = 4;
 
 /**
  * A mesh cell that straddles an outline would stretch from near to far. So near surfaces are carried
@@ -304,17 +312,44 @@ export function matte(side: Int8Array, rgb: Uint8ClampedArray, w: number, h: num
   }
   const W = box(wt, w, h, R), P = box(p, w, h, R), G = box(g, w, h, R), GG = box(gg, w, h, R), GP = box(gp, w, h, R), A = new Float32Array(n), B = new Float32Array(n);
   for (let i = 0; i < n; i++) { if (!side[i]) continue; const k = W[i], mg = G[i] / k, mp = P[i] / k; A[i] = (GP[i] / k - mg * mp) / (GG[i] / k - mg * mg + EPS); B[i] = mp - A[i] * mg; }
-  const AA = box(A, w, h, R), BB = box(B, w, h, R), out = new Uint8Array(n).fill(255);
-  for (let i = 0; i < n; i++) {
-    if (!side[i]) continue;
-    // Trust the outline a few pixels away from it, and the photo right on it.
-    const soft = (AA[i] * g[i] + BB[i]) / W[i];
-    out[i] = Math.round(Math.min(1, Math.max(0, (soft - 0.5) * 1.7 + 0.5)) * 255);
-  }
+  const AA = box(A, w, h, R), BB = box(B, w, h, R), soft = new Float32Array(n);
+  for (let i = 0; i < n; i++) if (side[i]) soft[i] = Math.min(1, Math.max(0, ((AA[i] * g[i] + BB[i]) / W[i] - 0.5) * 1.7 + 0.5));
+  sortByColour(soft, side, rgb, w, h);
+  const out = new Uint8Array(n).fill(255);
+  // Full opacity near an outline is written as TORN, so the renderer can tell a real break from a steep slope.
+  for (let i = 0; i < n; i++) if (side[i]) out[i] = Math.round(soft[i] * TORN);
   return out;
 }
 
-export interface Layers { w: number; h: number; front: Float32Array; back: Float32Array; mid: Float32Array; midOn: Uint8Array; cut: Uint8Array; hole: Uint8Array; subject: Uint8Array }
+/**
+ * Brightness alone cannot tell golden fur from a pale sky. Where the two sides of an outline differ in colour, each pixel
+ * is placed on the line between the typical colour of either side, and that decides. Runs twice: the first answer gives
+ * cleaner typical colours than the depth outline did.
+ */
+function sortByColour(alpha: Float32Array, side: Int8Array, rgb: Uint8ClampedArray, w: number, h: number) {
+  const n = alpha.length, R = 9, start = Float32Array.from(alpha), inside = new Float32Array(n), band = new Float32Array(n);
+  for (let i = 0; i < n; i++) if (side[i]) { band[i] = 1; inside[i] = side[i] > 0 ? 1 : 0; }
+  const near = box(inside, w, h, 5), all = box(band, w, h, 5);
+  for (let pass = 0; pass < 2; pass++) {
+    const wf = new Float32Array(n), wb = new Float32Array(n);
+    for (let i = 0; i < n; i++) if (side[i]) { const a = pass ? alpha[i] : side[i] > 0 ? 1 : 0; wf[i] = a * a * a; wb[i] = (1 - a) ** 3; }
+    const F = box(wf, w, h, R), B = box(wb, w, h, R), means: Float32Array[] = [];
+    for (let c = 0; c < 3; c++) for (const weight of [wf, wb]) { const v = new Float32Array(n); for (let i = 0; i < n; i++) if (weight[i]) v[i] = (weight[i] * rgb[i * 4 + c]) / 255; means.push(box(v, w, h, R)); }
+    for (let i = 0; i < n; i++) {
+      if (!side[i] || F[i] < 3 || B[i] < 3) continue;
+      let dot = 0, len = 0;
+      for (let c = 0; c < 3; c++) { const f = means[c * 2][i] / F[i], b = means[c * 2 + 1][i] / B[i], d = f - b; dot += (rgb[i * 4 + c] / 255 - b) * d; len += d * d; }
+      const sure = step(0.07, 0.2, Math.sqrt(len)), t = Math.min(1, Math.max(0, (dot / (len + 1e-6) - 0.5) * 1.9 + 0.5));
+      // Well inside the outline a bright hair is still hair, and well outside a stray match is still background.
+      const share = near[i] / all[i], safe = Math.min(1, Math.max(step(0.8, 0.98, share), share > 0.02 ? t : 0));
+      alpha[i] = start[i] + (safe - start[i]) * Math.max(sure, step(0.9, 1, share));
+    }
+  }
+  for (let i = 0; i < n; i++) if (side[i] < 0) alpha[i] *= step(0, 0.14, near[i] / all[i]);
+}
+const step = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+export interface Layers { w: number; h: number; front: Float32Array; back: Float32Array; mid: Float32Array; midOn: Uint8Array; shiftX: Int8Array; shiftY: Int8Array; cut: Uint8Array; hole: Uint8Array; subject: Uint8Array }
 
 /** Splits one depth map into front and back layers, all at the size of the input. */
 export function buildLayers(depth: Float32Array, subject: Float32Array, w: number, h: number, rgb?: Uint8ClampedArray): Layers {
@@ -335,39 +370,97 @@ export function buildLayers(depth: Float32Array, subject: Float32Array, w: numbe
   const rim = dilate(farRim, w, h, 4);
   for (let i = 0; i < rim.length; i++) if (rim[i]) hole[i] = 255;
   relax(back, hole, w, h, 24);
+  // Smoothing may lift hidden depth at the foot of a slope; it must stay behind what the photo shows.
+  for (let i = 0; i < back.length; i++) if (hole[i]) back[i] = Math.min(back[i], depth[i]);
 
   const { near, side } = spillNear(depth, w, h, SPILL);
-  const cut = rgb ? matte(side, rgb, w, h) : Uint8Array.from(side, (v) => (v < 0 ? 0 : 255));
-  const { mid, midOn } = middle(depth, (i) => hidden[i] >= 0 || body[i] > 0, side, w, h);
-  return { w, h, front: near, back, mid, midOn, cut, hole, subject: subj };
+  const cut = rgb ? matte(side, rgb, w, h) : Uint8Array.from(side, (v) => (v < 0 ? 0 : v > 0 ? TORN : 255));
+  // Strands of the near thing that reach past its outline must not stay behind in the background.
+  // Where a carried surface ends, its depth drops to the far one. Nothing is drawn across that drop; the layers behind
+  // show the same picture.
+  let drop: number[] = [];
+  for (let i = 0; i < side.length; i++) if (side[i] < 0) drop.push(i);
+  for (let step = 0; step < 4; step++) {
+    const next: number[] = [];
+    for (const i of drop) for (const [o, edge] of [[-1, i % w === 0], [1, i % w === w - 1], [-w, i < w], [w, i >= side.length - w]] as const) {
+      const j = i + o;
+      if (edge || side[j] || !cut[j] || (!step && near[i] - depth[j] < TEAR * 0.5)) continue;
+      cut[j] = 0; next.push(j);
+    }
+    drop = next;
+  }
+  const strands = dilate(cut.map((v, i) => (side[i] < 0 && v > 40 ? 255 : 0)), w, h, 2);
+  for (let i = 0; i < strands.length; i++) if (strands[i] && !hole[i] && side[i] < 0) hole[i] = 255;
+  const { mid, midOn, shiftX, shiftY } = middle(depth, back, (i) => hidden[i] >= 0 || body[i] > 0, side, w, h);
+  return { w, h, front: near, back, mid, midOn, shiftX, shiftY, cut, hole, subject: subj };
 }
 
 /** Pixels on the far side of an outline whose own place in the back layer is taken by something still further away. */
-function middle(d: Float32Array, covered: (i: number) => boolean, side: Int8Array, w: number, h: number) {
-  const on = new Uint8Array(d.length);
-  for (let i = 0; i < on.length; i++) if (side[i] < 0 && covered(i)) on[i] = 255;
-  const wide = dilate(on, w, h, SPILL + 1), midOn = new Uint8Array(d.length), mid = d.slice(), steps = [-1, 1, -w, w];
-  for (let i = 0; i < wide.length; i++) if (on[i] || (wide[i] && !side[i])) midOn[i] = 255;
-  // Carry the middle surface a little under the near one, so cells that straddle the outline stay flat.
-  let edge: number[] = [];
-  const done = new Uint8Array(d.length);
-  for (let i = 0; i < on.length; i++) if (on[i]) edge.push(i);
-  for (let step = 0; step < SPILL && edge.length; step++) {
+function middle(d: Float32Array, back: Float32Array, covered: (i: number) => boolean, side: Int8Array, w: number, h: number) {
+  const n = d.length, on = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (side[i] < 0 && covered(i)) on[i] = 255;
+  const midOn = new Uint8Array(n), mid = d.slice(), steps = [-1, 1, -w, w];
+  const beside = (i: number, k: number) => { const x = i % w; return (k === 0 && !x) || (k === 1 && x === w - 1) || (k === 2 && i < w) || (k === 3 && i >= n - w) ? -1 : i + steps[k]; };
+  // It runs on a little way outside, across the same surface only: never over the outline into the near one.
+  let front: number[] = [];
+  for (let i = 0; i < n; i++) if (on[i]) { midOn[i] = 255; front.push(i); }
+  for (let step = 0; step < SPILL + 5; step++) {
+    const next: number[] = [];
+    for (const i of front) for (let k = 0; k < 4; k++) { const j = beside(i, k); if (j >= 0 && !midOn[j] && !side[j] && Math.abs(d[j] - d[i]) < TEAR * 0.3) { midOn[j] = 255; next.push(j); } }
+    front = next;
+  }
+
+  // Which way is out, measured on a softened outline so it does not jitter from pixel to pixel.
+  const soft = box(Float32Array.from(side, (v) => (v > 0 ? 1 : 0)), w, h, 5);
+  const out = (i: number): [number, number] => { const x = i % w, gx = (x > 0 ? soft[i - 1] : soft[i]) - (x < w - 1 ? soft[i + 1] : soft[i]), gy = (i >= w ? soft[i - w] : soft[i]) - (i < n - w ? soft[i + w] : soft[i]), l = Math.hypot(gx, gy); return l > 1e-4 ? [gx / l, gy / l] : [0, 0]; };
+  const shiftX = new Int8Array(n), shiftY = new Int8Array(n);
+  /** Lets pixel j borrow its picture from `reach` pixels outside e, if that is still the same surface. */
+  const borrow = (j: number, e: number, reaches: number[]): boolean => {
+    const [nx, ny] = out(e), ex = e % w, ey = (e / w) | 0;
+    for (const r of reaches) {
+      const sx = Math.round(ex + nx * r), sy = Math.round(ey + ny * r), t = sy * w + sx;
+      if (sx < 0 || sy < 0 || sx >= w || sy >= h || side[t] > 0 || Math.abs(d[t] - mid[j]) > TEAR) continue;
+      shiftX[j] = sx - (j % w); shiftY[j] = sy - ((j / w) | 0); return true;
+    }
+    return false;
+  };
+
+  // The outline itself is a blend of both surfaces; the first few pixels take their picture from just outside it.
+  let edge: number[] = [], rim: number[] = [];
+  const near = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (on[i]) for (let k = 0; k < 4; k++) { const j = beside(i, k); if (j >= 0 && side[j] > 0) { edge.push(i); near[i] = 1; break; } }
+  rim = edge.slice();
+  for (let step = 1; step <= CLEAR; step++) {
+    const next: number[] = [];
+    for (const i of rim) { borrow(i, i, [CLEAR + 1 - step, (CLEAR + 1 - step) / 2]); for (let k = 0; k < 4; k++) { const j = beside(i, k); if (j >= 0 && on[j] && !near[j]) { near[j] = 1; next.push(j); } } }
+    rim = next;
+  }
+
+  // Continue the middle surface underneath the near one, so an arm that moves aside uncovers more coat and not the
+  // landscape. What was never photographed is taken from outside the outline, mirrored. Where the background itself is
+  // what continues there, its own painting is better; that is decided once per stretch of outline.
+  const votes = new Float32Array(n), cast = new Float32Array(n), from = new Int32Array(n).fill(-1);
+  for (const i of edge) { cast[i] = 1; for (let k = 0; k < 4; k++) { const j = beside(i, k); if (j >= 0 && side[j] > 0 && mid[i] - back[j] > 0.1) votes[i] = 1; } }
+  const yes = box(votes, w, h, 8), all = box(cast, w, h, 8);
+  for (const i of edge) from[i] = i;
+  for (let step = 1; step <= UNDER && edge.length; step++) {
     const next: number[] = [];
     for (const i of edge) {
-      const x = i % w, y = (i / w) | 0;
+      const e = from[i], own = yes[e] > all[e] * 0.5;
+      if (!own && step > SPILL) continue;
       for (let k = 0; k < 4; k++) {
-        if ((k === 0 && !x) || (k === 1 && x === w - 1) || (k === 2 && !y) || (k === 3 && y === h - 1)) continue;
-        const j = i + steps[k];
-        if (done[j] || side[j] <= 0 || on[j]) continue;
-        done[j] = 1; mid[j] = mid[i]; next.push(j);
-        // A few pixels of the near side join in: that is where the sheet stretches from one to the other.
-        if (step < 4) midOn[j] = 255;
+        const j = beside(i, k);
+        if (j < 0 || from[j] >= 0 || on[j] || side[j] < 0 || d[j] - mid[i] < TEAR * 0.7) continue;
+        from[j] = e; mid[j] = mid[i]; next.push(j);
+        const far = Math.hypot((e % w) - (j % w), ((e / w) | 0) - ((j / w) | 0));
+        // Without a source outside the outline the pixel would show the near surface itself, so it shows nothing.
+        const found = borrow(j, e, [CLEAR + far, CLEAR + far / 2, CLEAR, CLEAR / 2]);
+        midOn[j] = !found ? 0 : own ? Math.round(255 - 127 * Math.max(0, (step - UNDER + 12) / 12)) : 0;
       }
     }
     edge = next;
   }
-  return { mid, midOn };
+  return { mid, midOn, shiftX, shiftY };
 }
 
 /**
@@ -413,12 +506,12 @@ export const mirrored = (v: number, n: number) => { const p = Math.abs(v) % (2 *
 /** Extends every layer past the frame by mirroring, which always meets the photo without a seam. */
 export function padLayers(l: Layers, pad: number): Maps {
   const padX = Math.round(l.w * pad), padY = Math.round(l.h * pad), w = l.w + padX * 2, h = l.h + padY * 2, n = w * h;
-  const out: Maps = { w, h, padX, padY, front: new Float32Array(n), back: new Float32Array(n), mid: new Float32Array(n), midOn: new Uint8Array(n), cut: new Uint8Array(n), hole: new Uint8Array(n), subject: new Uint8Array(n) };
+  const out: Maps = { w, h, padX, padY, front: new Float32Array(n), back: new Float32Array(n), mid: new Float32Array(n), midOn: new Uint8Array(n), shiftX: new Int8Array(n), shiftY: new Int8Array(n), cut: new Uint8Array(n), hole: new Uint8Array(n), subject: new Uint8Array(n) };
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const sx = mirrored(x - padX, l.w), sy = mirrored(y - padY, l.h), i = y * w + x, j = sy * l.w + sx;
     // Below the frame the ground keeps coming toward us; mirroring its depth would fold it back up.
     const k = y >= h - padY ? (l.h - 1) * l.w + sx : j;
-    out.front[i] = l.front[k]; out.back[i] = l.back[k]; out.mid[i] = l.mid[k]; out.midOn[i] = l.midOn[k]; out.cut[i] = l.cut[k]; out.hole[i] = l.hole[j]; out.subject[i] = l.subject[j];
+    out.front[i] = l.front[k]; out.back[i] = l.back[k]; out.mid[i] = l.mid[k]; out.midOn[i] = l.midOn[k]; out.shiftX[i] = x < padX || x >= w - padX ? -l.shiftX[k] : l.shiftX[k]; out.shiftY[i] = y < padY ? -l.shiftY[k] : l.shiftY[k]; out.cut[i] = l.cut[k]; out.hole[i] = l.hole[j]; out.subject[i] = l.subject[j];
   }
   return out;
 }

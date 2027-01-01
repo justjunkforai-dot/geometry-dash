@@ -124,7 +124,7 @@ async function prepare({ id, bitmap, base }: PrepRequest) {
   const maps = padLayers(layers, PAD), back = new Uint8ClampedArray(maps.w * maps.h * 4), from = new Uint32Array(plate.buffer), to = new Uint32Array(back.buffer);
   for (let y = 0; y < maps.h; y++) for (let x = 0; x < maps.w; x++) to[y * maps.w + x] = from[mirrored(y - maps.padY, ih) * iw + mirrored(x - maps.padX, iw)];
   bitmap.close();
-  post({ id, type: 'done', maps, back: { w: maps.w, h: maps.h, data: back }, subject }, [maps.front.buffer, maps.back.buffer, maps.mid.buffer, maps.midOn.buffer, maps.cut.buffer, maps.hole.buffer, maps.subject.buffer, back.buffer]);
+  post({ id, type: 'done', maps, back: { w: maps.w, h: maps.h, data: back }, subject }, [maps.front.buffer, maps.back.buffer, maps.mid.buffer, maps.midOn.buffer, maps.shiftX.buffer, maps.shiftY.buffer, maps.cut.buffer, maps.hole.buffer, maps.subject.buffer, back.buffer]);
 }
 
 let queue = Promise.resolve();

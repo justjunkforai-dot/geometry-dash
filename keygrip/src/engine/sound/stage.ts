@@ -42,6 +42,22 @@ export interface Stage {
 /** Points per second in automation curves. Web Audio draws straight lines between them, so this is far above zipper noise. */
 const CURVE_RATE = 90;
 
+/**
+ * Adds any number of nodes into one. Chrome sums the inputs of a node in no fixed order, and the last bits of a float
+ * sum depend on it. In chains of pairs the order is ours, so the same shot gives exactly the same samples. The chains
+ * are kept short because the browser walks them recursively.
+ */
+export function summing(ctx: BaseAudioContext, out: AudioNode): (node: AudioNode) => void {
+  const split = (joint: AudioNode): [AudioNode, AudioNode] => { const a = ctx.createGain(), b = ctx.createGain(); a.connect(joint); b.connect(joint); return [a, b]; };
+  let rest = out, joint = out, count = 0;
+  return (node) => {
+    if (count++ % 24 === 0) [joint, rest] = split(rest);
+    const next = ctx.createGain();
+    node.connect(joint); next.connect(joint);
+    joint = next;
+  };
+}
+
 export interface Board {
   /** A group of sounds with its own level and its own random numbers. */
   stage(name: string, level: number, amount: number): Stage;
@@ -65,11 +81,17 @@ export function board(ctx: BaseAudioContext, dry: AudioNode, wet: AudioNode, o: 
     param.setValueCurveAtTime(points, at(a), to - a);
   };
 
+  const addDry = summing(ctx, dry), addWet = summing(ctx, wet);
+
+  // Chrome lets go of nodes without a source, at no fixed time. Silence up to the very end keeps the chain behind them whole.
+  const silent = ctx.createConstantSource();
+  silent.offset.value = 0;
+  silent.connect(dry); silent.connect(wet);
+  silent.start(when); silent.stop(when + end - offset);
+  sources.push(silent);
+
   const stage = (name: string, level: number, amount: number): Stage => {
     const rand = random(seedFor(o.seed, name));
-    const outDry = ctx.createGain(), outWet = ctx.createGain();
-    outDry.gain.value = outWet.gain.value = level;
-    outDry.connect(dry); outWet.connect(wet);
 
     const patch = (source: AudioScheduledSourceNode, v: Voice, from: number, to: number, shape: (t: number) => number) => {
       let node: AudioNode = source;
@@ -77,6 +99,7 @@ export function board(ctx: BaseAudioContext, dry: AudioNode, wet: AudioNode, o: 
       for (const [type, frequency, q = 0.7] of v.filters ?? []) {
         const filter = ctx.createBiquadFilter();
         filter.type = type; filter.Q.value = type === 'lowpass' || type === 'highpass' ? 20 * Math.log10(q) : q;
+        if ('buffer' in source) { filter.channelCount = 2; filter.channelCountMode = 'explicit'; }
         draw(filter.frequency, frequency, from, to);
         through(filter);
       }
@@ -92,15 +115,15 @@ export function board(ctx: BaseAudioContext, dry: AudioNode, wet: AudioNode, o: 
         input.connect(sum); through(sum);
       }
       const gain = ctx.createGain(), g = v.gain ?? 1;
-      draw(gain.gain, (t) => (typeof g === 'number' ? g : g(t)) * shape(t), from, to);
+      draw(gain.gain, (t) => level * (typeof g === 'number' ? g : g(t)) * shape(t), from, to);
       through(gain);
       if (v.pan !== undefined) {
         const panner = ctx.createStereoPanner(), pan = v.pan;
         draw(panner.pan, typeof pan === 'number' ? clamp(pan, -1, 1) : (t) => clamp(pan(t), -1, 1), from, to);
         through(panner);
       }
-      node.connect(outDry);
-      if (v.send) { const send = ctx.createGain(); send.gain.value = v.send; node.connect(send); send.connect(outWet); }
+      addDry(node);
+      if (v.send) { const send = ctx.createGain(); send.gain.value = v.send; node.connect(send); addWet(send); }
       sources.push(source);
     };
 

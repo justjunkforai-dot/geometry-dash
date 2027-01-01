@@ -192,12 +192,14 @@ export function toH264(source: string, target: string, tools: Tools, signal?: Ab
     if (signal?.aborted) return reject(new Problem(499, 'The conversion was cancelled.'));
     const child = spawn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', `file:${source}`,
       '-map', '0:v:0', '-map', '0:a:0?', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p',
-      '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-f', 'mp4', `file:${target}`], { stdio: ['ignore', 'ignore', 'pipe'], signal });
+      '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-f', 'mp4', `file:${target}`], { stdio: ['ignore', 'ignore', 'pipe'], signal, killSignal: 'SIGKILL' });
     let log = '';
     child.stderr.on('data', (chunk) => { log = (log + chunk).slice(-2000); });
-    child.on('error', (error) => reject(signal?.aborted ? new Problem(499, 'The conversion was cancelled.') : error));
+    // When cancelled, wait for the process to be gone: it may still hold the file that is about to be deleted.
+    child.on('error', (error) => { if (!signal?.aborted) reject(error); });
     child.on('close', (code) => {
       if (code === 0) return resolve();
+      if (signal?.aborted) return reject(new Problem(499, 'The conversion was cancelled.'));
       console.error('ffmpeg failed:', log.trim());
       reject(new Problem(422, 'ffmpeg could not convert this video. The file may be damaged. Try exporting it again.'));
     });

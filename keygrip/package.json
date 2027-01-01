@@ -20,6 +20,7 @@
     "@anthropic-ai/sdk": "^1.25.0",
     "@fontsource-variable/archivo": "^6.0.3",
     "@hono/node-server": "^2.2.0",
+    "@mediabunny/aac-encoder": "^1.66.8",
     "hono": "^5.0.7",
     "mediabunny": "^1.66.8",
     "onnxruntime-web": "^1.31.1",

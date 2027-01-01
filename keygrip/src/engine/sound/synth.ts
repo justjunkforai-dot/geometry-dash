@@ -45,28 +45,38 @@ export function addGrain(out: Channels, rate: number, at: number, g: Grain, rand
   if (g.f > rate * 0.45) return;
   const [L, R] = out, [l, r] = sides(g.pan ?? 0);
   const start = Math.max(0, Math.round(at * rate)), attack = Math.max(1, (g.attack ?? 0.0008) * rate);
-  const end = Math.min(L.length, start + Math.ceil(attack + g.decay * 7 * rate));
-  const fall = Math.exp(-1 / (g.decay * rate)), bend = 2 ** ((g.glide ?? 0) / rate);
-  let step = 2 * Math.PI * g.f / rate, phase = 0, level = g.amp;
+  const end = Math.min(L.length, start + Math.ceil(attack + g.decay * 6 * rate));
+  // The tail is lowered a hair so that it reaches zero where it is cut.
+  const fall = Math.exp(-1 / (g.decay * rate)), floor = g.amp * Math.exp(-6);
+  let step = 2 * Math.PI * g.f / rate, level = g.amp, y1 = 0, y2 = 0;
+  const loud = (i: number) => {
+    const rise = (i - start) / attack;
+    if (rise >= 1) { level *= fall; return level - floor; }
+    return rise * (level - floor);
+  };
 
-  const pole = g.q ? Math.exp(-step / (2 * g.q)) : 0, p2 = pole * pole;
-  const feed = g.q ? Math.sqrt((1 - p2) * (1 - 2 * p2 * Math.cos(2 * step) + p2 * p2) / (1 + p2)) * 1.7 : 0;
-  let y1 = 0, y2 = 0;
-
-  for (let i = start; i < end; i++) {
-    const rise = Math.min(1, (i - start) / attack);
-    if (rise === 1) level *= fall;
-    let v: number;
-    if (g.q) {
-      v = (rand() * 2 - 1) * feed * rise * level + 2 * pole * Math.cos(step) * y1 - p2 * y2;
+  if (g.q) {
+    const pole = Math.exp(-step / (2 * g.q)), p2 = pole * pole, turn = 2 * pole * Math.cos(step);
+    const feed = Math.sqrt((1 - p2) * (1 - 2 * p2 * Math.cos(2 * step) + p2 * p2) / (1 + p2)) * 1.7;
+    for (let i = start; i < end; i++) {
+      const v = (rand() * 2 - 1) * feed * loud(i) + turn * y1 - p2 * y2;
       y2 = y1; y1 = v;
-    } else {
-      v = Math.sin(phase);
-      if (g.steps) v = Math.round(v * g.steps) / g.steps;
-      v *= rise * level;
-      phase += step; step *= bend;
+      L[i] += v * l; R[i] += v * r;
     }
-    L[i] += v * l; R[i] += v * r;
+  } else if (g.glide || g.steps) {
+    const bend = 2 ** ((g.glide ?? 0) / rate);
+    for (let i = start, phase = 0; i < end; i++, phase += step, step *= bend) {
+      const wave = Math.sin(phase), v = (g.steps ? Math.round(wave * g.steps) / g.steps : wave) * loud(i);
+      L[i] += v * l; R[i] += v * r;
+    }
+  } else {
+    // A steady sine is one rotation per sample, several times cheaper than asking for the sine.
+    const c = Math.cos(step), s = Math.sin(step);
+    for (let i = start, x = 1, y = 0; i < end; i++) {
+      const v = y * loud(i), nx = x * c - y * s;
+      y = x * s + y * c; x = nx;
+      L[i] += v * l; R[i] += v * r;
+    }
   }
 }
 
@@ -82,18 +92,22 @@ export interface Burst {
   width?: number;
 }
 
-/** Filtered noise with per-sample envelope and a sweeping state-variable filter. */
+/** Filter and envelope are worked out every few samples and drawn straight in between. */
+const STRIDE = 8;
+
+/** Filtered noise with its own envelope and a sweeping state-variable filter. */
 export function addBurst(out: Channels, rate: number, b: Burst, rand: Random): void {
   const start = Math.round((b.at ?? 0) * rate), n = Math.min(Math.ceil(b.length * rate), out[0].length - start);
   const k = 1 / (b.q ?? 0.7), width = b.width ?? 1, state = [0, 0, 0, 0];
-  let g = 0, a1 = 0, a2 = 0, a3 = 0;
-  for (let i = 0; i < n; i++) {
-    const t = i / rate;
-    if (i % 16 === 0) {
+  let g = 0, a1 = 0, a2 = 0, a3 = 0, level = b.gain(0), slope = 0;
+  for (let i = 0; i < n; i++, level += slope) {
+    if (i % STRIDE === 0) {
+      const t = i / rate;
       g = Math.tan(Math.PI * Math.min(0.45, Math.max(10, b.f(t)) / rate));
       a1 = 1 / (1 + g * (g + k)); a2 = g * a1; a3 = g * a2;
+      level = b.gain(t); slope = (b.gain(t + STRIDE / rate) - level) / STRIDE;
     }
-    const level = b.gain(t), mid = rand() * 2 - 1, side = rand() * 2 - 1;
+    const mid = rand() * 2 - 1, side = rand() * 2 - 1;
     for (let c = 0; c < 2; c++) {
       const x = mid * (1 - width * 0.5) + (c ? side : -side) * width * 0.5;
       const s1 = state[c * 2], s2 = state[c * 2 + 1];

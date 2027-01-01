@@ -1,3 +1,5 @@
+import { breathe } from './breathe.ts';
+
 /**
  * Turns the canvas into NV12 in limited-range BT.709 on the GPU.
  *
@@ -38,15 +40,6 @@ export interface FrameSource {
   /** Captures the canvas as it is right now. Times are in microseconds. The caller closes the frame. */
   take(timestamp: number, duration: number): Promise<VideoFrame>;
   dispose(): void;
-}
-
-/** Lets the page paint and react. A message is used because timers are throttled to once a second in background tabs. */
-export function breathe(): Promise<void> {
-  return new Promise((resolve) => {
-    const { port1, port2 } = new MessageChannel();
-    port1.onmessage = () => { port1.close(); resolve(); };
-    port2.postMessage(null);
-  });
 }
 
 function converter(canvas: HTMLCanvasElement | OffscreenCanvas, width: number, height: number): FrameSource | null {

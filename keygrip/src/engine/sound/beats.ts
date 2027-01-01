@@ -104,6 +104,18 @@ function tempo(x: Float32Array): { period: number; strength: number } {
   return { period, strength: Math.min(1, best(period, 1) / (repeat[0] || 1)) };
 }
 
+/** The exact period, measured over ever longer stretches so that a small error has room to show. */
+function sharpen(x: Float32Array, period: number): number {
+  for (let beats = 2; beats <= 32 && beats * period < x.length * 0.6; beats *= 2) {
+    let top = 0, lag = beats * period;
+    const middle = Math.round(lag), slack = Math.max(2, Math.round(period * 0.04));
+    const at = (d: number) => { let sum = 0; for (let i = middle + d; i < x.length; i++) sum += x[i] * x[i - middle - d]; return sum / (x.length - middle - d); };
+    for (let d = -slack; d <= slack; d++) { const v = at(d); if (v > top) { top = v; const a = at(d - 1), c = at(d + 1), bend = a - 2 * v + c; lag = middle + d + (bend < 0 ? 0.5 * (a - c) / bend : 0); } }
+    period = lag / beats;
+  }
+  return period;
+}
+
 function chain(x: Float32Array, period: number): number[] {
   const n = x.length, score = new Float32Array(n), from = new Int32Array(n).fill(-1);
   const near = Math.round(period * 0.5), far = Math.round(period * 2), cost = Float32Array.from({ length: far + 1 }, (_, lag) => (lag ? 90 * Math.log(lag / period) ** 2 : 0));
@@ -140,8 +152,12 @@ export function detectBeats(buffer: Recording): Beats {
   // ones between are only hi-hats, and go twice as fast when the gaps hold beats just as strong.
   let period = guess, line = chain(x, period);
   const [even, odd] = [0, 1].map((p) => strong(line.filter((_, i) => i % 2 === p)));
-  if (period * 2 <= LONGEST && Math.min(even, odd) < 0.3 * Math.max(even, odd)) line = chain(x, period *= 2);
-  else if (period / 2 >= SHORTEST && strong(line.slice(1).map((f, i) => (f + line[i]) / 2)) > 0.6 * strong(line)) line = chain(x, period /= 2);
+  // Past 150 an even pulse is more often eighth notes than a beat, and below 72 hardly anyone taps.
+  const weak = Math.min(even, odd) / Math.max(even, odd), fast = period < RATE * 60 / 150, slow = period > RATE * 60 / 72;
+  if (period * 2 <= RATE * 60 / 69 && weak < (fast ? 0.5 : 0.3)) line = chain(x, period *= 2);
+  else if (period / 2 >= SHORTEST && strong(line.slice(1).map((f, i) => (f + line[i]) / 2)) > (slow ? 0.2 : 0.6) * strong(line)) line = chain(x, period /= 2);
+  period = sharpen(x, period);
+  line = chain(x, period);
 
   const frames = line.map((i) => refine(x, i));
   // Leading and trailing beats laid over silence are guesses, not beats.
@@ -154,8 +170,7 @@ export function detectBeats(buffer: Recording): Beats {
   const middle = (frames.length - 1) / 2, centre = mean(frames);
   let over = 0, under = 0;
   frames.forEach((f, i) => { over += (i - middle) * (f - centre); under += (i - middle) ** 2; });
-  const gaps = frames.slice(1).map((f, i) => f - frames[i]).sort((a, b) => a - b), median = gaps[gaps.length >> 1], slope = over / under;
-  const bpm = 60 * RATE / (Math.abs(slope / median - 1) < 0.03 ? slope : median);
+  const slope = over / under, bpm = 60 * RATE / (Math.abs(slope / period - 1) < 0.004 ? slope : period);
 
   const weight = (f: number) => 2 * near(bass, f) + near(hit, f);
   const phases = [0, 1, 2, 3].map((p) => mean(frames.filter((_, i) => i % 4 === p).map(weight)));

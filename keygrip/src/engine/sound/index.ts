@@ -3,3 +3,4 @@ export type { Beats } from './beats.ts';
 export type { Music } from './mix.ts';
 export { scheduleShot, renderSound } from './mix.ts';
 export { detectBeats } from './beats.ts';
+export { SCORES, renderScore } from './score.ts';

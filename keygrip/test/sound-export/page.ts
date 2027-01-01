@@ -1,6 +1,6 @@
 import { encodeVideo, supportedFormats } from '../../src/engine/export/index.ts';
 import type { EncodeOptions } from '../../src/engine/export/index.ts';
-import { detectBeats, renderSound, scheduleShot } from '../../src/engine/sound/index.ts';
+import { SCORES, detectBeats, renderScore, renderSound, scheduleShot } from '../../src/engine/sound/index.ts';
 import type { Music, SoundSpec } from '../../src/engine/sound/index.ts';
 import { RECIPES } from '../../src/engine/sound/effects.ts';
 
@@ -114,6 +114,12 @@ const api = {
     const known = globalThis.VideoEncoder;
     Reflect.deleteProperty(globalThis, 'VideoEncoder');
     try { await encodeVideo({ width: 64, height: 64, fps: 30, frames: 1, canvas: new OffscreenCanvas(64, 64), quality: 'draft', draw() {} }); return 'finished'; } catch (e) { return `${(e as Error).name}: ${(e as Error).message}`; } finally { globalThis.VideoEncoder = known; }
+  },
+  scores: () => SCORES,
+  async score(id: string, duration: number, seed: number, name: string) {
+    const t = performance.now(), buffer = await renderScore(id, duration, seed), ms = performance.now() - t;
+    await saveSound(name, buffer);
+    return { ms, ...detectBeats(buffer) };
   },
   formats: supportedFormats,
   beats(bpm: number) {
