@@ -31,14 +31,6 @@ vec3 ${f}_around(vec2 uv,float lod){vec2 o=exp2(lod)*.8/vec2(textureSize(uFront,
 const grainOf = (f: string) => /* glsl */ `float ${f}_grain(float t){return fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*floor(fract(t*3.7)*61.),vec2(.06711056,.00583715))));}`;
 /** How bright the scene is now compared with the photo, so haze goes dark when another effect brings the night. Full-screen pass only; needs ambient. */
 const airOf = (f: string) => /* glsl */ `float ${f}_air(){float l=0.;for(int i=0;i<6;i++)l+=luma(compress(tap(vec2(.18+.32*float(i%3),.25+.5*float(i/3)))));return clamp(l/6./(luma(${f}_mean())+1e-3)*1.25,.04,1.);}`;
-/** The photo is not among the inputs of the full-screen pass by default. */
-const PHOTO = /* glsl */ `
-#ifndef SCREEN_PHOTO
-#define SCREEN_PHOTO
-uniform sampler2D uFront;
-#endif
-`;
-
 /** The photo's own tonal key: 0 a night shot, 1 a bright day. Dark pictures need less darkening. */
 const dayOf = (f: string) => /* glsl */ `float ${f}_day(){return smoothstep(.015,.16,luma(toLinear(textureLod(uFront,vec2(.5),12.).rgb)));}`;
 /** Where a world point sits in the photo. */
@@ -130,7 +122,7 @@ void fx(inout Surface s, vec4 p){ p.y=pow(p.y,.65);
   ${more}
 }`;
 /** Sheets of rain hanging between the layers of the scene. */
-const veils = (f: string, grow: string, slant: string, air: string) => /* glsl */ `${PHOTO}${ambient(f)}${airOf(f)}
+const veils = (f: string, grow: string, slant: string, air: string) => /* glsl */ `${ambient(f)}${airOf(f)}
 void fx(inout vec3 c, Screen s, vec4 p){ p.y=pow(p.y,.65);
   float d=1./s.iz, g=${grow}; vec2 v=s.ray.xy/max(-s.ray.z,.2); v.x+=v.y*${slant}*-1.; vec3 A=${f}_mean()*${f}_air(); float a=0.;
   for(int i=0;i<3;i++){float z=1.5+float(i)*2.4, k=smoothstep(z-.3,z+1.2,d); if(k<=0.)continue; vec2 q=vec2(v.x*(38.+30.*float(i))+p.z*${slant}*3.,v.y*2.2+p.z*(9.-1.6*float(i)))+float(i)*19.; a+=k*(.35+.65*vnoise(q))*(.35+.9*vnoise(vec2(v.x*2.6+p.z*${slant}*.8+float(i)*5.,p.z*.5+v.y)));}
@@ -220,7 +212,7 @@ export const SCENIC: Effect[] = [
       s.color=mix(vec3(luma(s.color)),s.color,1.-.35*p.y*smoothstep(0.,.5,p.x))*mix(vec3(1),vec3(.74,.82,.93),.85*p.y*smoothstep(0.,.3,p.x));
       s.color=mix(s.color,snow,cover*.94);
     }`,
-    screen: /* glsl */ `${PHOTO}${ambient('snow')}${airOf('snow')}
+    screen: /* glsl */ `${ambient('snow')}${airOf('snow')}
     void fx(inout vec3 c, Screen s, vec4 p){ p.y=pow(p.y,.65);
       float d=1./s.iz, g=p.y*smoothstep(-.1,.8,p.x); vec2 v=s.ray.xy/max(-s.ray.z,.2); vec3 A=snow_mean()*snow_air();
       float veil=fbm(vec3(v*vec2(2.2,1.2)+vec2(-p.z*.22,p.z*.3),d*.25+p.z*.1)), a=1.-exp(-max(0.,d-.9)*g*(.03+.2*veil*veil));
@@ -330,7 +322,7 @@ export const SCENIC: Effect[] = [
       float cover=smoothstep(0.,.7,N.y*1.15+(n-.5)*1.1-1.1+.95*g)*(1.-sky)*clamp(s.iz*2.,.35,1.), m=luma(ash_around(s.uv,4.5));
       s.color=mix(s.color,vec3(.5,.49,.48)*clamp(.15*sqrt(luma(ash_mean()))+1.25*m+.35*l,.02,1.5)*(.55+.75*vnoise(s.world*70.)*min(1.,s.iz)+.2*n),cover*.8);
     }`,
-    screen: /* glsl */ `${PHOTO}${ambient('ash')}${airOf('ash')}
+    screen: /* glsl */ `${ambient('ash')}${airOf('ash')}
     void fx(inout vec3 c, Screen s, vec4 p){ p.y=pow(p.y,.65);
       float d=1./s.iz, g=p.y*smoothstep(0.,.9,p.x); vec2 v=s.ray.xy/max(-s.ray.z,.2); vec3 A=ash_mean()*ash_air(); float a=sqrt(luma(A)), n=fbm(vec3(v*vec2(1.5,2.4)+vec2(-p.z*.05,-p.z*.03),d*.16+p.z*.05));
       vec3 smoke=mix(vec3(.34,.29,.26),vec3(.8,.52,.34),smoothstep(.16,-.2,v.y)*.55)*(.12+1.15*a)*(.6+.8*n); c=mix(c,smoke,clamp((1.-exp(-max(0.,d-.75)*(.07+.5*n*n)*g)),0.,.9)); c*=1.-.26*g;
@@ -444,7 +436,7 @@ export const SCENIC: Effect[] = [
   },
   {
     id: 'fog', family: 'weather', label: 'Fog bank', hint: 'Rolls in from the back', prompt: 'a dense fog bank rolls in from the background along the ground, swallowing the scene layer by layer',
-    screen: /* glsl */ `${grainOf('fog')}${PHOTO}${ambient('fog')}${airOf('fog')}
+    screen: /* glsl */ `${grainOf('fog')}${ambient('fog')}${airOf('fog')}
     float fog_density(vec3 w,float front,float rise,float base,vec4 p,out float n){
       float z=-w.z; vec3 q=w*vec3(1.5,2.3,1.5)/(1.+.1*z)+vec3(p.z*.1,-p.z*.05,-p.z*.22)+p.w;
       n=vnoise(q)*.62+vnoise(q*2.63+vec3(p.z*.12,0,3.))*.38; float y=(w.y-base)/(rise*(.45+.42*z));
@@ -469,7 +461,7 @@ export const SCENIC: Effect[] = [
       vec2 a=vec2(.5)+vec2(.5,-.5)*Q.xy/-Q.z/uRelief.zw-s.uv; s.color*=mix(vec3(1),vec3(.22,.26,.34)*mix(2.4,1.,rays_day()),g*.85);
       s.color+=P*vec3(2.9,2.2,1.35)*max(0.,dot(N,L))*(.1+1.15*b)*g*(1.-sky)+vec3(3.,2.3,1.4)*rays_rim(s,normalize(a),.014)*(.2+1.5*P)*(.25+.75*b)*g;
     }`,
-    screen: /* glsl */ `${grainOf('rays')}${PHOTO}${SUN('rays')}
+    screen: /* glsl */ `${grainOf('rays')}${SUN('rays')}
     void fx(inout vec3 c, Screen s, vec4 p){ p.y=pow(p.y,.65);
       float g=p.y*smoothstep(0.,.7,p.x), T=min(length(s.world-uEye),6.5), j=rays_grain(p.z), a=0.; vec3 Q=rays_sun();
       for(int i=0;i<18;i++){ float k=(float(i)+j)/18., t=.1+(T-.1)*k*k; vec3 w=uEye+s.ray*t, D=Q-w; float r=length(D); D/=r; float b=rays_gobo(w,Q,p.z);

@@ -26,7 +26,7 @@ export function addTile(canvas: HTMLCanvasElement, spec: TileSpec) {
   };
 }
 
-const shots = new Map<string, Shot>();
+const shots = new Map<string, Shot>(), broken = new Set<string>();
 /** The demonstration shot for a tile. Cached, so its rig is too. */
 function shotOf(spec: TileSpec, base: Shot): Shot {
   if (spec.kind === 'frame') return spec.shot;
@@ -55,7 +55,9 @@ export function stepTiles(now: number, ms: number, stageBusy: boolean) {
     if (!tile.visible || !tile.canvas.clientWidth) continue;
     const { spec } = tile, s = spec.kind === 'frame' ? (spec.shot.clip ? null : peek(spec.shot.source)) : scene;
     if (!s || (!base && spec.kind !== 'frame')) continue;
-    const shot = shotOf(spec, base!), fixed = spec.kind === 'frame' || spec.kind === 'look';
+    const shot = shotOf(spec, base!);
+    if (broken.has(shot.id)) continue;
+    const fixed = spec.kind === 'frame' || spec.kind === 'look';
     const key = `${shot.id}|${spec.kind === 'frame' ? JSON.stringify([spec.shot, spec.t]) : ''}|${tile.canvas.clientWidth}`;
     const fresh = tile.key !== key, moving = !fixed && (tile.hot || (!calm.matches && !slow));
     if (!fresh && !moving) continue;
@@ -71,8 +73,10 @@ export function stepTiles(now: number, ms: number, stageBusy: boolean) {
   let r;
   try { r = gpu(); } catch { return; }
   room(w * same.length, h);
-  same.forEach((j, i) => r.render({ scene: j.scene, shot: j.shot, rig: rigFor(j.scene, j.shot, w / h), t: j.t, width: w, height: h, quality: QUALITY.tile, frameTime: 1 / 24, at: [i * w, 0] }));
+  // One effect this graphics driver cannot run must not stop the others.
+  const drawn = same.map((j, i) => { try { r.render({ scene: j.scene, shot: j.shot, rig: rigFor(j.scene, j.shot, w / h), t: j.t, width: w, height: h, quality: QUALITY.tile, frameTime: 1 / 24, at: [i * w, 0] }); return true; } catch (e) { console.error(e); broken.add(j.shot.id); return false; } });
   same.forEach((j, i) => {
+    if (!drawn[i]) return;
     const { canvas, g } = j.tile;
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     g.drawImage(glCanvas, i * w, glCanvas.height - h, w, h, 0, 0, w, h);

@@ -305,9 +305,13 @@ export class Renderer {
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.bindVertexArray(grid.vao);
       if (target.ms) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       this.use(mesh, { ...scn, ...fxP, uView: view, uClipY: clip });
-      gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 2); this.use(mesh, { uLayer: 0 }); gl.drawElements(gl.TRIANGLES, grid.count, gl.UNSIGNED_INT, 0);
-      if (g.mid) { gl.polygonOffset(0.5, 1); this.use(mesh, { uLayer: 0.5 }); gl.drawElements(gl.TRIANGLES, grid.count, gl.UNSIGNED_INT, 0); }
-      gl.disable(gl.POLYGON_OFFSET_FILL); this.use(mesh, { uLayer: 1 }); gl.drawElements(gl.TRIANGLES, grid.count, gl.UNSIGNED_INT, 0);
+      // Nearest first: soft edges are sample coverage, not blending, so the order is free and hidden surfaces cost nothing.
+      for (const [layer, offset] of [[1, 0], [0.5, 1], [0, 2]] as const) {
+        if (layer === 0.5 && !g.mid) continue;
+        if (offset) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(offset / 2, offset); }
+        this.use(mesh, { uLayer: layer }); gl.drawElements(gl.TRIANGLES, grid.count, gl.UNSIGNED_INT, 0);
+      }
+      gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     };
     const main = this.target(`geo${tier}`, w, h, 2, samples), level = water == null ? 0 : lerp(rig.base[2], rig.base[3], water);
