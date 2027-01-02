@@ -38,7 +38,7 @@ function baker(L: Lull, F: Fair, t: number, o: { x?: number; z?: number; yaw?: n
 const GRAB = 28.5 / 24;
 /** A hand comes out of the sky and closes over whoever watches. The same one as at the end: what is inside her pocket is all of this again. */
 function grab(L: Lull, t: number) {
-  const F = fair(L), q = min(1, t / GRAB), k = q ** 1.7; stage(F, t + 9, 'NELL'); star(L, F.teen, t, { tune: (p) => { still(p); p.nod += 0.25; } }); into(F.teen, F.patch.teen, 0.95, 'L'); crowd(L, F, t, { from: 2, nod: -0.6, up: (i) => (i % 3 ? 0 : 0.9), lean: -0.1 * k, skip: [8, 9], hop: t - 0.12 });
+  const F = fair(L), q = max(0, min(1, t / GRAB)), k = q ** 1.7; stage(F, t + 9, 'NELL'); star(L, F.teen, t, { tune: (p) => { still(p); p.nod += 0.25; } }); into(F.teen, F.patch.teen, 0.95, 'L'); crowd(L, F, t, { from: 2, nod: -0.6, up: (i) => (i % 3 ? 0 : 0.9), lean: -0.1 * k, skip: [8, 9], hop: t - 0.12 });
   hand(F.hers, V(mix(-4, 0, k), mix(62, 23, k), mix(-52, -4, k)), mix(20, 17, k), PI - 0.25 * (1 - k), mix(0.05, 0.3, k), mix(0.8, 1, k), 0.05); F.bank.set(74, 9, 0.9, -2, -66, 27, 2); const e = V(0.45, 0.8, 3.2), at = V(mix(0, 0.1, k), mix(11, 15, k), mix(-26, -16, k)), m = sky(L, t, V(0, 0.6, -3), e), dark = smooth(0.8, 1, q);
   return L.moment(e.add(shake(t, 0.03 + 0.09 * k)), at, mix(78, 88, k), { ...m, sunPower: m.sunPower * (1 - 0.96 * dark), skyPower: m.skyPower * (1 - 0.96 * dark), amb: m.amb * (1 - 0.9 * dark) }, { reach: 42, about: V(0, 30, -40), roll: 0.05 * sin(t * 6) * k });
 }
