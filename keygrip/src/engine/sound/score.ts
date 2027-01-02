@@ -3,6 +3,7 @@ import { clamp, smooth } from '../math.ts';
 import { CEILING, limit } from './limiter.ts';
 import { material } from './material.ts';
 import type { Channels } from './material.ts';
+import { arrange, montagem, MONTAGEM_BPM, SONGS as TAPES, type SongId } from './montagem.ts';
 import { SONGS, compose } from './phonk.ts';
 import type { Cue, Mood, Song } from './phonk.ts';
 import { random, seedFor, wander } from './random.ts';
@@ -22,6 +23,9 @@ export const SCORES: { id: string; label: string; hint: string; bpm: number }[] 
   { id: 'lift', label: 'Lift', hint: 'Bright plucks that keep building', bpm: 110 },
   { id: 'phonk', label: 'Phonk', hint: 'Cowbells over clipped bass, dark and fast', bpm: 168 },
   { id: 'funk', label: 'Melodic funk', hint: 'A sung hook over a hard Brazilian beat', bpm: 130 },
+  { id: 'montagem', label: 'Montagem', hint: 'Brazilian phonk: cowbell, clipped bass, party drums', bpm: MONTAGEM_BPM },
+  { id: 'melodic', label: 'Glass phonk', hint: 'Bells and chords over a hard beat', bpm: MONTAGEM_BPM },
+  { id: 'turbo', label: 'Turbo', hint: 'A siren, four kicks to the bar, no mercy', bpm: MONTAGEM_BPM },
 ];
 
 /* ---- instruments ---- */
@@ -316,6 +320,8 @@ function follow(out: Channels, rate: number, cues: readonly Cue[]) {
   }
 }
 
+/** These songs are pressed against the ceiling; this puts them next to the others. */
+const TAPE = 0.4;
 /**
  * Renders a score of exactly `duration` seconds. Beats fall on multiples of 60 / bpm from the first sample. Cues arrange
  * it to a story: every cue but 'hush' starts the beat of phonk and funk afresh, so a drop lands exactly where it is asked for.
@@ -323,6 +329,10 @@ function follow(out: Channels, rate: number, cues: readonly Cue[]) {
 export async function renderScore(id: string, duration: number, seed: number, sampleRate = 48000, cues?: readonly Cue[]): Promise<AudioBuffer> {
   const about = SCORES.find((s) => s.id === id);
   if (!about) throw new RangeError(`There is no score called "${id}".`);
+  if (id in TAPES) {
+    const n = Math.max(1, Math.round(duration * sampleRate)), mix = new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate }), made = montagem(duration, arrange(duration, cues), sampleRate, {}, seed, id as SongId), fade = Math.min(0.6, duration * 0.2);
+    made.forEach((c, k) => { const to = mix.getChannelData(k); for (let i = 0; i < n; i++) to[i] = (c[i] ?? 0) * TAPE * smooth(0, 1, (duration - i / sampleRate) / fade); }); limit([mix.getChannelData(0), mix.getChannelData(1)], sampleRate, CEILING, 0.12); return mix;
+  }
   const piece = PIECES[id], length = Math.max(1, Math.round(duration * sampleRate)), beat = 60 / about.bpm, bar = beat * 4;
   const finish = (mix: AudioBuffer, out: Channels) => {
     const fade = Math.min(1.2, duration * 0.2);

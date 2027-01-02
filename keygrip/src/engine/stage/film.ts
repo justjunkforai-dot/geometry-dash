@@ -1,5 +1,6 @@
 import type { Cue } from '../sound/score.ts';
 import type { Ask, FoleyId } from '../sound/foley.ts';
+import { MONTAGEM_BPM, type Section, type SongId } from '../sound/montagem.ts';
 import { mix } from './poses.ts';
 import type { Lull } from './lull.ts';
 import type { Moment, Output } from './world.ts';
@@ -13,7 +14,10 @@ export interface Hit extends Ask { id: FoleyId; at: number; gain?: number; pan?:
 /** Mouths of everybody who speaks in this shot, 0 shut to 1 open. */
 export type Mouths = Partial<Record<Who, number>>;
 export interface Shot { id: string; d: number; say?: Line; /** More voices in the same shot. */ also?: Line | Line[]; sound?: Hit[]; /** Where the music turns. */ mood?: Cue['mood']; play: (L: Lull, t: number, d: number, mouth: number, T: number, mouths: Mouths) => Moment }
-export interface Film { id: string; title: string; shots: Shot[]; score: string; seed: number }
+export interface Film { id: string; title: string; shots: Shot[]; score: string; seed: number; /** A song that is laid under the cuts, section by section. Without it the music follows `mood`. */ track?: { song: SongId; plan: Section[]; bpm?: number } }
+
+/** Puts a shot on the beat: it lasts `beats`, and what happens in it runs a little faster or slower to fit. At 24 pictures a second a beat is exactly ten pictures. */
+export function onBeat(s: Shot, beats: number, loose = false, bpm = MONTAGEM_BPM): Shot { const d = (beats * 60) / bpm, k = d / s.d, line = (l: Line): Line => ({ ...l, at: l.at * Math.min(1, k) }); return { ...s, d, say: s.say && line(s.say), also: Array.isArray(s.also) ? s.also.map(line) : s.also && line(s.also), sound: s.sound?.map((h) => ({ ...h, at: h.at * k })), play: loose ? s.play : (L, t, _d, m, T, o) => s.play(L, t / k, s.d, m, T, o) }; }
 
 export const lines = (s: Shot): Line[] => [...(s.say ? [s.say] : []), ...(Array.isArray(s.also) ? s.also : s.also ? [s.also] : [])];
 export const lengthOf = (f: Film) => f.shots.reduce((n, s) => n + s.d, 0);

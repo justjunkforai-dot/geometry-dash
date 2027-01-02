@@ -2,7 +2,8 @@ import { Vector3 } from 'three';
 import { clamp, mix, smooth, spring, wander, type Pose } from '../poses.ts';
 import { type Lull, V } from '../lull.ts';
 import { type Moment } from '../world.ts';
-import { type Film, type Shot } from '../film.ts';
+import { onBeat, type Film, type Shot } from '../film.ts';
+import type { Section } from '../../sound/montagem.ts';
 
 
 /** Where the rain has got to after `T` seconds of falling. */
@@ -115,4 +116,17 @@ export const SHOTS: Shot[] = [
   { id: 'again', d: 1.7, sound: [{ id: 'boots', at: 0.6, d: 1.05, k: 1.9, gain: 0.7 }], say: { id: 'n5', who: 'narrator', at: 0.55, text: 'So now…' }, play: (L, t, d) => street(L, t - d + 100 * 0, t - d, 1 - smooth(0.25, d, t)) },
 ];
 function space(L: Lull, which: number, pull: number, eye: Vector3, at: Vector3, fov: number, t: number): Moment { for (const o of [L.town.root, L.sea.mesh, L.lights.root, L.world.sky]) o.visible = false; L.world.mirror = false; L.space.mesh.visible = true; const u = L.space.u; u.uWhich.value = which; u.uPull.value = pull; u.uTurn.value = 0.6 + t * 0.04; u.uSpark.value = which ? 0 : 0.5 + pull * 1.4; const m = L.air(t, { clear: 0, rain: 0 }, V(0, 0, 0), eye); return L.moment(eye, at, fov, m, { reach: 2, grade: { exposure: 1.25, bloom: 0.3, contrast: 1.08, shadow: [1, 1, 1], light: [1, 1, 1] } }); }
-export const RAIN: Film = { id: 'rain', title: 'It only rains on Rook', shots: SHOTS, score: 'funk', seed: 7 };
+/** How many beats every shot lasts. 160 in all: forty bars, and then it starts again. */
+const BEATS: Record<string, number> = { street: 6, umbrella: 5, never: 5, last: 6, rise: 6, who: 5, me: 3, hides: 5, okay: 3, wave: 4, open: 4, notfor: 4, openit: 4, sure: 6, click: 2, snap: 5, turn: 7, upside: 5, iknow: 3, pour: 5, witness: 3, bend: 5, waitwait: 3, cling: 4, earth: 4, jupiter: 4, shut: 7, hat: 5, hiccup: 6, tiny: 5, idont: 5, tag: 4, tears: 8, again: 4 };
+/** Whenever Rook says something the music stops, as if it were afraid of him. */
+/** "So chove no Rook": it only rains on Rook. Two bars, sung on the hook. */
+const CHANT: Section['chant'] = [[0, 'so'], [3, 'chove'], [8, 'no'], [10, 'rk'], [16, 'so'], [19, 'chove'], [22, 'no'], [24, 'rk'], [26, 'rkd'], [28, 'rk'], [30, 'rkd']];
+const PLAN: Section[] = [
+  { at: 0, to: 16, gear: 'hook', chops: [{ id: 'ei', at: 0, pitch: -3, gain: 0.4 }] }, { at: 16, to: 22, gear: 'build' }, { at: 22, to: 28, gear: 'slam' }, { at: 28, to: 33, gear: 'dark' }, { at: 33, to: 36, gear: 'gap' }, { at: 36, to: 41, gear: 'dark' }, { at: 41, to: 44, gear: 'gap' },
+  { at: 44, to: 48, gear: 'strut', chant: CHANT }, { at: 48, to: 52, gear: 'strut' }, { at: 52, to: 56, gear: 'gap' }, { at: 56, to: 60, gear: 'build' }, { at: 60, to: 66, gear: 'hush' }, { at: 66, to: 68, gear: 'gap' },
+  { at: 68, to: 80, gear: 'drop', chant: CHANT }, { at: 80, to: 85, gear: 'dark' }, { at: 85, to: 88, gear: 'gap' },
+  { at: 88, to: 116, gear: 'max', chant: CHANT, chops: [{ id: 'vai', at: 26, pitch: 3, gain: 0.5, stutter: 7 }] },
+  { at: 116, to: 123, gear: 'gap' }, { at: 123, to: 128, gear: 'joke' }, { at: 128, to: 144, gear: 'veil' }, { at: 144, to: 154, gear: 'groove', chant: CHANT }, { at: 154, to: 156, gear: 'gap' }, { at: 156, to: 160, gear: 'build' }];
+/** The film at any speed: give it the beat of the song that will play under it, and every cut lands on that beat. */
+export const rain = (bpm?: number): Film => ({ id: 'rain', title: 'It only rains on Rook', shots: SHOTS.map((s) => onBeat(s, BEATS[s.id], s.id === 'again', bpm)), score: 'montagem', seed: 7, track: { song: 'montagem', plan: PLAN, bpm } });
+export const RAIN = rain();
