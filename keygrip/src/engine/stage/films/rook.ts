@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { clamp, mix, smooth, spring, wander, type Pose } from '../poses.ts';
 import { type Lull, V } from '../lull.ts';
 import { type Moment } from '../world.ts';
-import { onBeat, type Film, type Shot } from '../film.ts';
+import { beating, lead, onBeat, type Cut, type Film, type Shot } from '../film.ts';
 import type { Section } from '../../sound/montagem.ts';
 
 
@@ -127,6 +127,24 @@ const PLAN: Section[] = [
   { at: 68, to: 80, gear: 'drop', chant: CHANT }, { at: 80, to: 85, gear: 'dark' }, { at: 85, to: 88, gear: 'gap' },
   { at: 88, to: 116, gear: 'max', chant: CHANT, chops: [{ id: 'vai', at: 26, pitch: 3, gain: 0.5, stutter: 7 }] },
   { at: 116, to: 123, gear: 'gap' }, { at: 123, to: 128, gear: 'joke' }, { at: 128, to: 144, gear: 'veil' }, { at: 144, to: 154, gear: 'groove', chant: CHANT }, { at: 154, to: 156, gear: 'gap' }, { at: 156, to: 160, gear: 'build' }];
+/** The umbrella opens on the first picture of the drop, not a moment later. */
+const LEAD = { snap: 0.1 };
+const shots = (c: Cut): Shot[] => SHOTS.map((s) => { const o = onBeat(s, c.beats[s.id], s.id === 'again', c.bpm), q = c.lead?.[s.id] ? lead(o, c.lead[s.id]) : o, at = c.early?.[s.id]; return at !== undefined && q.say ? { ...q, say: { ...q.say, at } } : q; });
 /** The film at any speed: give it the beat of the song that will play under it, and every cut lands on that beat. */
-export const rain = (bpm?: number): Film => ({ id: 'rain', title: 'It only rains on Rook', shots: SHOTS.map((s) => onBeat(s, BEATS[s.id], s.id === 'again', bpm)), score: 'montagem', seed: 7, track: { song: 'montagem', plan: PLAN, bpm } });
+export const rain = (bpm = 144): Film => ({ id: 'rain', title: 'It only rains on Rook', shots: shots({ bpm, beats: BEATS, lead: LEAD }), score: 'montagem', seed: 7, track: { song: 'montagem', plan: PLAN, bpm } });
 export const RAIN = rain();
+
+/**
+ * Cut to a slow, very heavy funk that is a recording of its own: 115.83 beats a minute, heard from its fifth bar on. Four bars of swell for the
+ * narrator, seven for the quarrel, one that holds its breath, then the drop: the umbrella opens. Half a beat of silence for "I know.", the drop
+ * again for the storm that goes down the drain, a breakdown for the small cloud, and the second drop on "I don’t."
+ */
+const HEAVY: Cut = { bpm: 115.83, lead: LEAD, early: { umbrella: 0.06, never: 0.1, who: 0.03, me: 0.1, hides: 0.1, okay: 0.3, open: 0.08, notfor: 0.24, sure: 0.3, waitwait: 0.06, cling: 0.3, shut: 1.25, idont: 0.1 }, beats: {
+  street: 5, umbrella: 3, never: 4, last: 4, rise: 4, who: 3, me: 2, hides: 4, okay: 3, wave: 3, open: 3, notfor: 3, openit: 3, sure: 3, click: 1, snap: 4, turn: 5, upside: 4, iknow: 3,
+  pour: 3, witness: 2, bend: 3, waitwait: 2, cling: 2, earth: 2, jupiter: 2, shut: 5, hat: 3, hiccup: 4, tiny: 4, idont: 3, tag: 3, tears: 6, again: 4 } };
+const heavy = (): Film => {
+  const all = shots(HEAVY), beat = 60 / HEAVY.bpm; let b = 0; const at: Record<string, number> = {}; for (const s of SHOTS) { at[s.id] = b; b += HEAVY.beats[s.id]; }
+  const still = ['me', 'okay', 'notfor', 'click'].map((id) => [at[id] * beat, (at[id] + HEAVY.beats[id]) * beat] as [number, number]), quiet = (id: string, hard: number, next: number): [number, number][] => [[at[id], hard], [at[id] + HEAVY.beats[id], next]];
+  return { id: 'rain', title: 'It only rains on Rook', shots: all, score: 'montagem', seed: 7, own: { from: 8.287, still }, pulse: beating(HEAVY.bpm, [[0, 0.3], [at.last, 0.5], [at.rise, 0.6], ...quiet('me', 0, 0.6), ...quiet('okay', 0, 0.8), ...quiet('notfor', 0, 0.8), [at.sure, 0], [at.snap, 1], [at.iknow, 0], [at.pour, 1.15], [at.shut, 0], [at.hat, 0.3], [at.hiccup, 0.15], [at.idont, 1], [at.tears, 0.6], [at.again, 0.5]]) };
+};
+export const HEAVY_RAIN = heavy();

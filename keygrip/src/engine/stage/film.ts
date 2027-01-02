@@ -14,10 +14,17 @@ export interface Hit extends Ask { id: FoleyId; at: number; gain?: number; pan?:
 /** Mouths of everybody who speaks in this shot, 0 shut to 1 open. */
 export type Mouths = Partial<Record<Who, number>>;
 export interface Shot { id: string; d: number; say?: Line; /** More voices in the same shot. */ also?: Line | Line[]; sound?: Hit[]; /** Where the music turns. */ mood?: Cue['mood']; play: (L: Lull, t: number, d: number, mouth: number, T: number, mouths: Mouths) => Moment }
-export interface Film { id: string; title: string; shots: Shot[]; score: string; seed: number; /** A song that is laid under the cuts, section by section. Without it the music follows `mood`. */ track?: { song: SongId; plan: Section[]; bpm?: number } }
+export interface Film { id: string; title: string; shots: Shot[]; score: string; seed: number; /** A song that is laid under the cuts, section by section. Without it the music follows `mood`. */ track?: { song: SongId; plan: Section[]; bpm?: number }; /** A finished recording that plays under the film: from which second of it, and the seconds of the film in which it holds its breath. */ own?: { from: number; still: [number, number][] }; /** How hard the camera is hit at a moment, 0 to about 1. */ pulse?: (T: number) => number }
+/** A way of cutting a film: the speed of a song, the beats of every shot, and lines that have to come earlier than they used to. */
+export interface Cut { bpm: number; beats: Record<string, number>; early?: Record<string, number>; /** Seconds of a shot that are skipped, so that its blow falls exactly on the cut. */ lead?: Record<string, number> }
+/** A blow on every beat that dies away before the next one. `parts` says from which beat on how hard. */
+export const beating = (bpm: number, parts: readonly (readonly [number, number])[]) => (T: number): number => { const b = (T * bpm) / 60 + 1e-6; if (b < 0) return 0; let k = 0; for (const [from, hard] of parts) if (b >= from) k = hard; return k * Math.exp(-(b % 1) * 5.2) * (Math.floor(b) % 4 === 0 ? 1.25 : 1); };
 
 /** Puts a shot on the beat: it lasts `beats`, and what happens in it runs a little faster or slower to fit. At 24 pictures a second a beat is exactly ten pictures. */
 export function onBeat(s: Shot, beats: number, loose = false, bpm = MONTAGEM_BPM): Shot { const d = (beats * 60) / bpm, k = d / s.d, line = (l: Line): Line => ({ ...l, at: l.at * Math.min(1, k) }); return { ...s, d, say: s.say && line(s.say), also: Array.isArray(s.also) ? s.also.map(line) : s.also && line(s.also), sound: s.sound?.map((h) => ({ ...h, at: h.at * k })), play: loose ? s.play : (L, t, _d, m, T, o) => s.play(L, t / k, s.d, m, T, o) }; }
+
+/** Skips the first `by` seconds of a shot without making it shorter; what sounded in them sounds at once. */
+export const lead = (s: Shot, by: number): Shot => ({ ...s, sound: s.sound?.map((h) => ({ ...h, at: Math.max(0, h.at - by) })), play: (L, t, d, m, T, o) => s.play(L, t + by, d, m, T, o) });
 
 export const lines = (s: Shot): Line[] => [...(s.say ? [s.say] : []), ...(Array.isArray(s.also) ? s.also : s.also ? [s.also] : [])];
 export const lengthOf = (f: Film) => f.shots.reduce((n, s) => n + s.d, 0);
@@ -31,6 +38,8 @@ export function filmPasses(L: Lull, film: Film, T: number, said: Record<string, 
   const { shot, from } = shotAt(film, T + 1e-4), all = lines(shot); L.faces = true;
   return L.world.passes(T, (time) => {
     const t = time - from, mouths: Mouths = {}; let mouth = 0; for (const s of all) { const v = said[s.id]; if (!v) continue; const q = (t - s.at) * 60, i = Math.floor(q), open = q < 0 || i >= v.env.length ? 0 : mix(v.env[i], v.env[i + 1] ?? 0, q - i); mouths[s.who] = Math.max(mouths[s.who] ?? 0, open); mouth = Math.max(mouth, open); }
-    L.clear(); const m = shot.play(L, t, shot.d, mouth, time, mouths); L.faces = false; return m;
+    L.clear(); const m = shot.play(L, t, shot.d, mouth, time, mouths), p = film.pulse?.(time) ?? 0; L.faces = false;
+    // The lens jumps closer on the beat and falls back; the colours come apart a little with it.
+    if (p > 0.004) { const side = Math.floor(time * 2) % 2 ? 1 : -1; m.aim = { ...m.aim, fov: m.aim.fov * (1 - 0.06 * p), roll: (m.aim.roll ?? 0) + 0.006 * p * side }; m.grade = { ...m.grade, split: (m.grade?.split ?? 0) + 0.35 * p, exposure: (m.grade?.exposure ?? 1) * (1 + 0.07 * p) }; } return m;
   }, o);
 }

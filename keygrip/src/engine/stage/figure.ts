@@ -78,7 +78,7 @@ export class Figure {
   }
   private headOf(skin: Material, seg: number) {
     const { b } = this, { w, h, d, n } = b.head; this.head.add(part(loft(rounded(h, w, d, Math.min(w, d) * 0.26, n, { bottom: b.outfit === 'longcoat' ? 0.86 : 1 }), { seg }), skin)); this.head.add(this.face.mesh);
-    const nose = part(loft(rounded(0.05 * w / 0.44, 0.06 * w / 0.44, 0.05 * w / 0.44, 0.02, 2.4), { seg: 20 }), skin, 0, h * 0.4, d * 0.5 - 0.004); this.head.add(nose);
+    const nose = part(loft(rounded(0.05 * w / 0.44, 0.06 * w / 0.44, 0.05 * w / 0.44, 0.02, 2.4), { seg: 20 }), skin, 0, h * 0.4, d * 0.5 - 0.004); nose.name = 'nose'; this.head.add(nose);
     if (b.hat !== 'hood') for (const s of [-1, 1]) { const ear = part(new SphereGeometry(1, 20, 14), skin, s * w * 0.5, h * 0.48, -0.01); ear.scale.set(0.028, 0.05, 0.036); this.head.add(ear); }
     this.hairOf(); this.hatOf(seg);
     if (b.beard) { const m = stuff(b.beard, null, { rough: 0.75, sheen: 0.5 }), R = h * 0.5; for (let i = 0; i < 15; i++) { const a = (i / 14 - 0.5) * 2.9, x = Math.sin(a) * w * 0.47, z = Math.cos(a) * d * 0.47, l = R * (0.5 + 0.55 * Math.cos(a * 0.8)); this.head.add(part(lock([[x, h * 0.28, z], [x * 1.08, h * 0.1, z * 1.1], [x * 0.9, h * 0.1 - l * 0.55, z * 1.08], [x * 0.6, h * 0.05 - l, z * 0.95]], (k) => 0.045 * (1 - k ** 2.2) + 0.006), m)); } for (const s of [-1, 1]) this.head.add(part(lock([[0, h * 0.3, d * 0.51], [s * w * 0.13, h * 0.29, d * 0.52], [s * w * 0.26, h * 0.2, d * 0.49]], (k) => 0.026 * (1 - k * 0.75)), m)); }

@@ -41,6 +41,6 @@ export interface Skin { rough?: number; metal?: number; clear?: number; glow?: n
 export function stuff(colour: string, kind: string | null = null, o: Skin = {}): MeshPhysicalMaterial {
   const key = JSON.stringify([colour, kind, o]); let m = skins.get(key); if (m) return m; const t = kind ? cloth(kind) : null;
   m = new MeshPhysicalMaterial({ color: colour, roughness: o.rough ?? (t ? 1 : 0.5), metalness: o.metal ?? 0, clearcoat: o.clear ?? 0, clearcoatRoughness: 0.25, ...(t ? { map: t.tone, normalMap: t.normal, roughnessMap: t.rough } : null), ...(o.sheen ? { sheen: o.sheen, sheenRoughness: 0.6, sheenColor: colour } : null), ...(o.glow ? { emissive: colour, emissiveIntensity: o.glow } : null), ...(o.opacity ? { transparent: true, opacity: o.opacity } : null) });
-  if (t) m.normalScale.setScalar(o.bump ?? 1); weather(m, { soak: kind && !['rubber', 'skin'].includes(kind) ? 1 : 0 }); skins.set(key, m); return m;
+  if (t) m.normalScale.setScalar(o.bump ?? 1); weather(m, { soak: kind && !['rubber', 'skin'].includes(kind) ? 1 : 0 }); m.name = kind ?? ''; skins.set(key, m); return m;
 }
 export const part = (g: BufferGeometry, m: Material, x = 0, y = 0, z = 0): Mesh => { const o = new Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; return o; };
