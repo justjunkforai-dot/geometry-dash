@@ -48,12 +48,14 @@ function balance(words: CaptionWord[], most: number, chars: number): CaptionWord
 const EARLY = 0.04, LINGER = 0.3, HOLD = 0.55;
 /** Everything the captions will show in this film, in order and without overlaps. */
 export function captionTrack(film: Film, timing: TimingOf, lay = layout(film)): Chunk[] {
-  const style = captionStyle.get(film.captions?.style ?? 'punch')!, out: Chunk[] = [];
+  const style = captionStyle.get(film.captions?.style ?? 'punch')!, out: Chunk[] = [], cuts: number[] = [];
   for (const cue of cues(film, timing, lay)) {
+    const i = lay.placed.indexOf(cue.placed), next = lay.placed[i + 1], cut = next ? (cue.placed.end + next.start) / 2 : Infinity;
     const strong = strongWords(cue.placed.shot.line ?? ''), words = cue.timing.words.map((w, i) => ({ text: w.text, at: cue.at + w.at, end: cue.at + w.end, strong: !!strong[i] })).filter((w) => /[\p{L}\p{N}$€£%&@#]/u.test(w.text));
-    for (const g of chunkWords(words, style.most, style.chars)) out.push({ words: g, start: Math.max(0, g[0].at - EARLY), end: g[g.length - 1].end + LINGER, index: out.length });
+    for (const g of chunkWords(words, style.most, style.chars)) out.push({ words: g, start: Math.max(0, g[0].at - EARLY), end: g[g.length - 1].end + LINGER, index: out.length }), cuts.push(cut);
   }
-  for (let i = 0; i < out.length - 1; i++) { const gap = out[i + 1].start - out[i].words[out[i].words.length - 1].end; out[i].end = gap < HOLD ? out[i + 1].start : Math.min(out[i].end, out[i + 1].start); }
+  // Words stay until the next ones come, but never hang over into the next picture.
+  for (let i = 0; i < out.length - 1; i++) { const gap = out[i + 1].start - out[i].words[out[i].words.length - 1].end; out[i].end = gap < HOLD ? out[i + 1].start : Math.min(out[i].end, out[i + 1].start); const said = out[i].words[out[i].words.length - 1].end; out[i].end = Math.min(out[i].end, Math.max(said, cuts[i])); }
   return out;
 }
 export function chunkAt(track: Chunk[], t: number): Chunk | null {

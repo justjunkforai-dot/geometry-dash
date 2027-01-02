@@ -8,7 +8,7 @@ import { prefs } from '../state/db.ts';
 import { problem, useUi, ui } from '../state/ui.ts';
 import { drawFilm, filmAspect, QUALITY } from './frame.ts';
 import { clipsSettling, liveClips, restClips } from './clips.ts';
-import { LEAD, silence, startSound, wake } from './sound.ts';
+import { joinLate, LEAD, silence, startSound, wake } from './sound.ts';
 import { stepTiles } from './tiles.ts';
 import { startVoice, stateOf, useVoice } from './voice.ts';
 
@@ -174,7 +174,7 @@ export function startPlayer() {
     if (s.loop !== old.loop || s.join !== old.join) { const { from, to } = range(); if (s.join && s.join !== old.join) { seek(from); if (!usePlayer.getState().playing) play(); } else if (time < from || time >= to) seek(from); else { redraw(); if (usePlayer.getState().playing) resound(); } }
     if (s.view !== old.view && s.view !== 'studio') pause();
   });
-  useScenes.subscribe(() => { aim(); redraw(); });
+  useScenes.subscribe(() => { aim(); redraw(); joinLate(); });
   startVoice();
   // A line that has just been spoken joins in while the film plays.
   useVoice.subscribe((s, old) => { if (s.takes !== old.takes) { redraw(); cue(); if (usePlayer.getState().playing) resound(200); } });

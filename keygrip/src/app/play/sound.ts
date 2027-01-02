@@ -68,9 +68,11 @@ function lines(film: Film): { spoken: Spoken[]; spans: Span[] } {
 
 /* ---- Playback ---- */
 
-let playing: { stop(): void }[] = [], take = 0;
-export function silence() { take++; for (const p of playing) p.stop(); playing = []; }
+let playing: { stop(): void }[] = [], take = 0, late: { source: string; join(): void }[] = [];
+export function silence() { take++; late = []; for (const p of playing) p.stop(); playing = []; }
 
+/** Camera and weather sounds depend on the picture. Those of a picture that has just been opened join in here. */
+export function joinLate() { if (!late.length) return; const ready = late.filter((l) => peek(l.source)); if (ready.length) { late = late.filter((l) => !ready.includes(l)); for (const l of ready) l.join(); } }
 /** Starts everything that is audible from `time` on. Safe to call again at any moment. */
 export async function startSound(film: Film, time: number, only?: Placed) {
   silence();
@@ -85,6 +87,7 @@ export async function startSound(film: Film, time: number, only?: Placed) {
     if (p.end <= time) continue;
     const s = spec(p.shot, shape), wait = Math.max(0, p.start - time), skip = Math.max(0, time - p.start);
     if (s) playing.push(scheduleShot(c, fx, s, began + LEAD + wait, skip));
+    else if (!p.shot.clip && p.shot.sound.on && !peek(p.shot.source)) late.push({ source: p.shot.source, join() { const now = time + c.currentTime + 0.03 - began - LEAD, x = spec(p.shot, shape); if (x && mine === take && now < p.end) playing.push(scheduleShot(c, fx, x, began + LEAD + Math.max(now, p.start) - time, Math.max(0, now - p.start))); } });
     if (keepsItsSound(p.shot)) void clipSound(p.shot.source).then((b) => { if (b && mine === take) playing.push(playBuffer(c, b, began + LEAD + wait, p.shot.clip!.start + skip, p.end - Math.max(time, p.start), p.shot.sound.volume, 0.04, fx)); });
   }
   const hits = hitsBuffer(film, layout(film)), until = only ? only.end : total;
@@ -112,7 +115,8 @@ function playBuffer(c: AudioContext, buffer: AudioBuffer, when: number, offset: 
 /* ---- Export ---- */
 
 export async function mixFilm(film: Film): Promise<AudioBuffer | null> {
-  const { placed, total } = layout(film), shape = filmAspect(film), items: { spec: SoundSpec; at: number }[] = [];
+  const { placed, total } = layout(film), first = film.shots[0]; if (film.shape === 'source' && first && !first.clip) await ensure(first.source);
+  const shape = filmAspect(film), items: { spec: SoundSpec; at: number }[] = [];
   for (const p of placed) { if (!p.shot.clip) await ensure(p.shot.source); const s = spec(p.shot, shape); if (s) items.push({ spec: s, at: p.start }); }
   const bed: Bed | undefined = film.music && film.music.volume > 0 ? { buffer: await musicBuffer(film.music.file, total), volume: film.music.volume * 0.8, offset: film.music.offset, fadeOut: fadeOf(film.music), duck: DUCK } : undefined;
   const clips = placed.filter((p) => keepsItsSound(p.shot)), { spoken, spans } = lines(film);

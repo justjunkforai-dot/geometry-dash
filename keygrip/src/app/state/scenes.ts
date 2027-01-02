@@ -25,6 +25,9 @@ let order: string[] = [];
 let inUse: () => Set<string> = () => new Set();
 /** The film tells us which pictures must stay in memory. */
 export const keepInMemory = (f: () => Set<string>) => { inUse = f; };
+/** An export walks through the film by itself and holds on to what it needs next. */
+let held: string[] = [];
+export const holdScenes = (sources: string[]) => { held = sources; };
 const evicted = new Set<(s: Scene) => void>();
 export const onEvict = (f: (s: Scene) => void) => { evicted.add(f); };
 
@@ -92,7 +95,7 @@ export function forget(source: string) {
 }
 
 function trim() {
-  const needed = inUse(), { scenes } = useScenes.getState(), ready = order.filter((s) => scenes[s]?.status === 'ready');
+  const needed = new Set([...inUse(), ...held]), { scenes } = useScenes.getState(), ready = order.filter((s) => scenes[s]?.status === 'ready');
   const spare = ready.filter((s) => !needed.has(s)).slice(0, Math.max(0, ready.length - KEEP));
   if (!spare.length) return;
   const next = { ...scenes };

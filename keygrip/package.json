@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Real camera moves from a single still image, rendered on your own GPU, plus every video model on fal.ai behind one prompt box.",
+  "description": "A studio for faceless vertical videos: script, voice, 3D camera moves through photos, captions and music, on your own computer.",
   "engines": {
     "node": ">=22.18"
   },

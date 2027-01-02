@@ -53,6 +53,7 @@ describe('captions', () => {
   const f = settleLengths(film([shot('a', 'The sea kept a *secret* nobody could explain.'), shot('b', 'It was loud.')]), timing), track = captionTrack(f, timing);
   it('shows every word once, in order', () => expect(track.flatMap((c) => c.words.map((w) => w.text)).join(' ')).toBe('The sea kept a secret nobody could explain. It was loud.'));
   it('never mixes two lines or overlaps', () => { expect(track.some((c) => c.words.some((w) => w.text === 'explain.') && c.words.some((w) => w.text === 'It'))).toBe(false); for (let i = 1; i < track.length; i++) expect(track[i].start).toBeGreaterThanOrEqual(track[i - 1].end - 1e-6); });
+  it('clears a line when the picture changes', () => { const cut = layout(f).placed[0].end, last = track.findLast((c) => c.words.some((w) => w.text === 'explain.'))!; expect(last.end).toBeLessThanOrEqual(Math.max(cut, last.words.at(-1)!.end) + 1e-6); });
   it('finds the words being said', () => { const w = track[1].words[0]; expect(chunkAt(track, (w.at + w.end) / 2)).toBe(track[1]); expect(chunkAt(track, 999)).toBeNull(); });
   it('writes valid subtitles', () => { const srt = toSrt(f, timing); expect(srt).toMatch(/^1\r?\n00:00:00,\d{3} --> 00:00:0\d,\d{3}\r?\n/); expect(srt).not.toContain('*'); expect(srt).toContain('explain.'); });
   it('is empty when switched off or silent', () => expect(toSrt(film([shot('z')]), timing).trim()).toBe(''));
