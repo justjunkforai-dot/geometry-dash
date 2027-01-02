@@ -1,0 +1,10 @@
+// node reel.mjs <k> <of>    every frame of every shot as geometry, one line each: reel/raw/<shot>.jsonl. Shots are shared out between processes.
+import { createRequire } from 'node:module'; import { readFileSync, createWriteStream } from 'node:fs'; import { once } from 'node:events';
+const { chromium } = createRequire('/opt/')('playwright'), D = (process.env.FILM_WORK ?? './work/'), K = +process.argv[2], N = +process.argv[3], only = process.argv[4]?.split(','), FPS = 24, b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }), p = await b.newPage(); p.on('pageerror', (e) => console.log('ERR', e.stack.slice(0, 600)));
+await p.goto('http://localhost:5211/lab/film.html?film=heavy'); await p.waitForFunction(() => window.ready, null, { timeout: 90000 }); await p.evaluate((v) => window.said(v), JSON.parse(readFileSync(D + 'film/voice-eleven/voices.json', 'utf8'))); const shots = await p.evaluate(() => window.shots()), last = shots.at(-1), end = last.from + last.d;
+const plan = shots.map((s, i) => { const z = shots[i + 1]?.from ?? end, a = Math.ceil(s.from * FPS - 1e-6), q = Math.ceil(z * FPS - 1e-6); return { id: s.id, from: s.from, to: z, a, n: q - a }; }), load = Array(N).fill(0); let all = 0;
+for (const s of [...plan].sort((x, y) => y.n - x.n)) { const j = load.indexOf(Math.min(...load)); load[j] += s.n; s.by = j; all += s.n; }
+for (const s of plan) { if (only ? !only.includes(s.id) : s.by !== K) continue; const w = createWriteStream(`${D}bl/reel/raw/${s.id}.jsonl`); w.write(JSON.stringify({ ...s, fps: FPS }) + '\n');
+  // One frame more than the shot has: its end is where the last one is heading while the shutter is open.
+  for (let i = 0; i <= s.n; i++) { const T = Math.min((s.a + i) / FPS, s.to - 1e-4); const j = await p.evaluate(([T, f]) => window.carry(T, f), [T, i === 0]); if (!w.write(JSON.stringify({ f: s.a + i, t: T - s.from }).slice(0, -1) + ',' + j.slice(1) + '\n')) await once(w, 'drain'); } w.end(); await once(w, 'finish'); console.log(s.id, s.n); }
+console.log('frames in all', all); await b.close();

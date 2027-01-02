@@ -1,0 +1,6 @@
+// node two.mjs <shot@seconds> ...   both moments of a frame: the shutter opens, and 1/48 s later it shuts
+import { createRequire } from 'node:module'; import { readFileSync, writeFileSync } from 'node:fs';
+const { chromium } = createRequire('/opt/')('playwright'), D = (process.env.FILM_WORK ?? './work/'), b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }), p = await b.newPage(); p.on('pageerror', (e) => console.log('ERR', e.stack.slice(0, 600)));
+await p.goto('http://localhost:5211/lab/film.html?film=heavy'); await p.waitForFunction(() => window.ready, null, { timeout: 90000 }); await p.evaluate((v) => window.said(v), JSON.parse(readFileSync(D + 'film/voice-eleven/voices.json', 'utf8'))); const shots = await p.evaluate(() => window.shots());
+for (const a of process.argv.slice(2)) { const [id, at] = a.split('@'), s = shots.find((q) => q.id === id), T = s.from + Number(at); writeFileSync(`${D}bl/m/m-${id}.json`, await p.evaluate((T) => window.carry(T, true), T)); const j = await p.evaluate((T) => window.carry(T, false), T + 1 / 24); writeFileSync(`${D}bl/m/b-${id}.json`, j); console.log(id, (j.length / 1e6).toFixed(2), 'MB moves', Object.keys(JSON.parse(j).shapes).length, 'shapes'); }
+await b.close();

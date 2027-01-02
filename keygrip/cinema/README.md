@@ -1,0 +1,10 @@
+# Cinema: the block world in film quality
+
+The page draws a film in real time. This folder turns the same film into pictures with Blender Cycles: real light, real glass, real motion blur.
+
+1. `export/reel.mjs` plays the film in the browser and writes every frame as geometry, `render/pack.py` squeezes it into one small file per shot.
+2. `render/stage.py` builds the set of a shot once and the moving part for every frame: `people.py` (figures and their materials), `town.py`, `weather.py` (rain, sea, wave, skies), `cloud.py` (the storm), `ruin.py` (a town that runs down a funnel block by block). `heavens` in `stage.py` drains Earth, Jupiter, the Sun and a galaxy.
+3. `render/play.py` renders frames here, `kit/` is the folder for somebody's own graphics card: double-click, pausable, with a power cap.
+4. `export/words.mjs` draws the words, `sound/fullmix.py` lays real recordings on the frames, mixes them with the voices and a song, and limits the peaks.
+
+`render/` runs inside Blender 5.3 or with `pip install bpy`; it needs only numpy. Recordings, voices and songs are not in this repository. Set `FILM_WORK` to the folder that holds them.

@@ -194,10 +194,11 @@ function diskCache<T>(dir: string, maxAge: number) {
     const work = (async () => {
       const value = await load();
       const entry = { at: Date.now(), value };
-      memory.set(key, entry);
       await mkdir(dir, { recursive: true });
       const temp = `${file(key)}.${process.pid}.tmp`;
       await writeFile(temp, JSON.stringify(entry)).then(() => rename(temp, file(key))).catch((error) => console.warn('Could not write the model cache:', error.message));
+      // Only now, or someone could be shown a list that a restart a moment later no longer has.
+      memory.set(key, entry);
       return value;
     })().finally(() => loading.delete(key));
     loading.set(key, work);

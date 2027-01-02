@@ -41,6 +41,12 @@ function plain(g: Ctx, text: string, t: number, gone: number, w: number, h: numb
 function squeaked(g: Ctx, text: string, t: number, d: number, gone: number, w: number, h: number, y: number) { const u = w / 1080; font(g, 60 * u, 600, WIDE); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; const n = [...text], k = clamp(t / (d * 0.85)) * n.length; let x = (w - g.measureText(text).width) / 2; n.forEach((c, i) => { const q = clamp(k - i); g.globalAlpha = gone * q; g.shadowColor = 'rgba(20,40,70,.8)'; g.shadowBlur = 18 * u; g.shadowOffsetY = 2 * u; g.fillStyle = '#ffffff'; const yy = h * y + Math.sin(t * 9 + i * 0.7) * 3.2 * u + (1 - spring(q, 4, 0.3)) * 10 * u; g.fillText(c, x, yy); g.shadowBlur = 4 * u; g.fillText(c, x, yy); x += g.measureText(c).width; }); }
 
 /** True when there is anything to draw at the second `T`. */
+/** What goes next, slammed in from close to the lens. It is struck out while it is still being read: gone already. */
+function stamped(g: Ctx, text: string, t: number, d: number, w: number, h: number) {
+  const u = w / 1080, hit = Math.exp(-Math.max(0, t) * 22), max = 900 * u; font(g, 100 * u, 900, WIDE, { stretch: 125 }); const size = Math.min(200 * u, (100 * u * max) / g.measureText(text).width); font(g, size, 900, WIDE, { stretch: 125 }); const wide = g.measureText(text).width, cut = smooth(0.24, 0.36, t / Math.min(d, 1) * 0.6);
+  g.save(); g.translate(w / 2 + (noise(t * 40, 2) - 0.5) * 46 * hit * u, h * 0.155 + (noise(t * 37, 7) - 0.5) * 46 * hit * u); g.scale(1 + 0.75 * hit, 1 + 0.75 * hit); g.globalAlpha = smooth(-0.01, 0.02, t); g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = 'rgba(0,0,0,.85)'; g.shadowBlur = 40 * u; g.shadowOffsetY = 8 * u; g.fillStyle = '#ffffff'; g.fillText(text, 0, 0); g.shadowBlur = 8 * u; g.fillText(text, 0, 0);
+  if (cut > 0) { g.shadowBlur = 14 * u; g.fillStyle = '#ff2b2b'; g.fillRect(-wide * 0.54, -size * 0.04, wide * 1.08 * cut, size * 0.13); } g.restore();
+}
 export function drawTitles(g: Ctx, film: Film, said: Record<string, Said>, T: number, w: number, h: number): boolean {
   const { shot, from } = shotAt(film, T + 1e-4), t = T - from; let any = false;
   for (const l of lines(shot)) {
@@ -48,5 +54,6 @@ export function drawTitles(g: Ctx, film: Film, said: Record<string, Said>, T: nu
     const v = said[l.id], q = t - l.at, d = v?.d ?? 1, hold = l.who === 'rook' ? 0.5 : 0.3, gone = Math.min(1, (d + hold - q) / 0.12); if (q < -0.06 || gone <= 0) continue; any = true; g.save(); /* The last fifth belongs to the buttons of the app it is watched in. */ const y = Math.min(0.8, l.y ?? 0.735);
     if (l.who === 'storm') roared(g, timed(l, v), q, gone, w, h, y, (t) => { const i = Math.floor(t * 60); return v?.env[i] ?? 0; }); else if (l.who === 'rook') plain(g, l.text, q, gone, w, h, Math.min(0.76, l.y ?? 0.76), 88, '#ffffff'); else if (l.who === 'tiny') squeaked(g, l.text, q, d, gone, w, h, y); else told(g, l, timed(l, v), q, gone, w, h, y); g.restore();
   }
+  if (shot.stamp) { stamped(g, shot.stamp, t, shot.d, w, h); any = true; }
   return any;
 }

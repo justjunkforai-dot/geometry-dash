@@ -1,0 +1,3 @@
+# crop.py <shot> <frame in shot> <scale of 270x480> <x0> <x1> <y0> <y1> <samples> <out>     one piece of one frame, large
+import sys,os; D=os.path.dirname(os.path.abspath(__file__))+'/'; sys.path.insert(0,D); import bpy,stage; from reel import Reel
+s,i,k,x0,x1,y0,y1,n,o=sys.argv[1],int(sys.argv[2]),float(sys.argv[3]),*map(float,sys.argv[4:8]),int(sys.argv[8]),sys.argv[9]; R=Reel(s); S=stage.Stage(s,int(270*k),int(480*k),n); d=R.moment(i); S.frame(d,d['t'],R.moment(i+1),R.long); r=S.s.render; r.use_border=True; r.use_crop_to_border=True; r.border_min_x,r.border_max_x,r.border_min_y,r.border_max_y=x0,x1,1-y1,1-y0; r.filepath=D+o; bpy.ops.render.render(write_still=True)

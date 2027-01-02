@@ -1,0 +1,16 @@
+IT ONLY RAINS ON ROOK
+
+1. Install Blender 5.3 from https://www.blender.org/download/ (free).
+2. Unpack this whole folder, for example to your desktop.
+3. Double-click TEST-FIRST. It makes 6 pictures and shows what your card draws in watts.
+4. If that is fine, double-click START. The film is made picture by picture.
+
+Pause      Close the window. Double-click START to go on. Nothing is lost.
+Power      Windows asks for permission once. That caps the speed of your card, so it draws far less than it could.
+           The card also rests after every picture. If it still draws more than 200 watts, it stops by itself.
+           Save open work first: a weak UPS can always surprise you.
+Full speed POWER-CAP-OFF or a restart gives the card its full speed back.
+
+At the end there are two films in this folder:
+  with music   the song is in it. Instagram can mute a video for a song like this.
+  no music     voices and effects only. Add the song inside Instagram. In the slowed version it starts at second 8.3.

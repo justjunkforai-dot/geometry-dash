@@ -1,0 +1,7 @@
+// node carry.mjs <out.json> <shot@seconds> ...     moments of the film as geometry
+import { createRequire } from 'node:module'; import { readFileSync, writeFileSync } from 'node:fs';
+const { chromium } = createRequire('/opt/')('playwright'), [out, ...ids] = process.argv.slice(2), D = (process.env.FILM_WORK ?? './work/');
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }), p = await b.newPage(); p.on('pageerror', (e) => console.log('ERR', e.stack.slice(0, 600)));
+await p.goto('http://localhost:5211/lab/film.html?film=heavy'); await p.waitForFunction(() => window.ready, null, { timeout: 90000 }); await p.evaluate((v) => window.said(v), JSON.parse(readFileSync(D + 'film/voice-eleven/voices.json', 'utf8'))); const shots = await p.evaluate(() => window.shots());
+for (const [i, a] of ids.entries()) { const [id, at] = a.split('@'), s = shots.find((q) => q.id === id), t0 = Date.now(), j = await p.evaluate((a) => window.carry(...a), [s.from + Number(at), true]), f = out.replace('.json', `-${id}.json`); writeFileSync(f, j); const d = JSON.parse(j); console.log(id, (j.length / 1e6).toFixed(1) + 'MB', Date.now() - t0, 'ms', d.things.length, 'things', Object.keys(d.shapes).length, 'shapes', JSON.stringify(d.aim), [...new Set(d.things.map((q) => q.who + ':' + q.look.type.replace('Mesh', '').replace('Material', '') + ':' + q.look.kind))].join(' ')); void i; }
+await b.close();
