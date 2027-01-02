@@ -6,9 +6,9 @@ export const G = {
   uDepth: { value: null as Texture | null }, uRes: { value: new Vector2(1, 1) }, uInv: { value: new Matrix4() }, uEye: { value: new Vector3() },
   uSun: { value: new Vector3(0, 1, 0) }, uSunCol: { value: new Color(1, 1, 1) }, uFogCol: { value: new Color(0.1, 0.14, 0.18) }, /** How thick, how low it lies, how much it glows around the sun. */ uFog: { value: new Vector3(0.02, 0.05, 0.5) },
   uWet: { value: 1 }, uRain: { value: 1 }, uAmb: { value: 0.5 }, uFlash: { value: 0 }, uMirror: { value: null as Texture | null }, uMirrorOn: { value: 0 }, uClear: { value: 0 },
-  uNoise: { value: null as Data3DTexture | null },
+  uNoise: { value: null as Data3DTexture | null }, /** A wet track on a dry street: from x, z to x, z. */ uTrail: { value: new Vector4(0, 0, 0, 0) }, uTrailR: { value: 0 },
 };
-const USE = 'uniform float uTime,uSeed,uWet,uRain,uAmb,uFlash,uMirrorOn,uClear; uniform vec3 uSun,uSunCol,uFogCol,uFog; uniform vec2 uRes; uniform sampler2D uMirror;\n';
+const USE = 'uniform float uTime,uSeed,uWet,uRain,uAmb,uFlash,uMirrorOn,uClear; uniform vec3 uSun,uSunCol,uFogCol,uFog; uniform vec2 uRes; uniform vec4 uTrail; uniform float uTrailR; uniform sampler2D uMirror;\n';
 export const HAZE = `vec3 haze(vec3 rd){ float s = max(dot(rd, uSun), 0.); return uFogCol*(1.+uFlash*1.6) + uSunCol*uFog.z*(pow(s, 6.)*.35 + pow(s, 40.)*.5); }
   float fogged(vec3 eye, vec3 p){ float d = length(p-eye), y = max(0., mix(eye.y, p.y, .6)); return 1.-exp(-pow(d*uFog.x, 1.25)*exp(-y*uFog.y)); }`;
 const WET = `
@@ -22,15 +22,16 @@ export interface Weather { /** 1 takes up water and gets darker, 0 lets it run o
 export function weather<M extends Material>(m: M, o: Weather = {}): M {
   if (done.has(m)) return m; done.add(m); const was = m.onBeforeCompile.bind(m);
   m.onBeforeCompile = (s, r) => {
-    was(s, r); for (const k of ['uTime', 'uSeed', 'uWet', 'uRain', 'uAmb', 'uFlash', 'uMirrorOn', 'uClear', 'uSun', 'uSunCol', 'uFogCol', 'uFog', 'uRes', 'uMirror'] as const) s.uniforms[k] = G[k];
+    was(s, r); for (const k of ['uTime', 'uSeed', 'uWet', 'uRain', 'uAmb', 'uFlash', 'uMirrorOn', 'uClear', 'uSun', 'uSunCol', 'uFogCol', 'uFog', 'uRes', 'uMirror', 'uTrail', 'uTrailR'] as const) s.uniforms[k] = G[k];
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 w = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\n w = instanceMatrix*w;\n#endif\n vWp = (modelMatrix*w).xyz; }');
     let f = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;\n${USE}${HAZE}\n${o.ground ? WET : ''}`);
     f = f.replace('#include <lights_fragment_maps>', ShaderChunk.lights_fragment_maps.replace('irradiance += getIBLIrradiance( geometryNormal )', 'irradiance += uAmb*getIBLIrradiance( geometryNormal )'));
     if (o.ground) {
       f = f.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        float pool = smoothstep(.34, .62, texture2D(roughnessMap, vWp.xz*.021+.37).g*.55 + texture2D(map, vWp.xz*.047).g*.55)*uWet, film = uWet*(.55+.45*pool); roughnessFactor = mix(roughnessFactor, .05, film*.8); diffuseColor.rgb *= mix(1., .42, film);`);
+        vec2 tb = uTrail.zw-uTrail.xy, tp = vWp.xz-uTrail.xy; float tk = clamp(dot(tp,tb)/max(dot(tb,tb),1e-4),0.,1.), td = length(tp-tb*tk)+(texture2D(roughnessMap, vWp.xz*.19).g-.5)*.5; float wetHere = max(uWet, smoothstep(uTrailR, uTrailR*.62, td)*step(.01,uTrailR)*(.55+.45*tk));
+        float pool = smoothstep(.34, .62, texture2D(roughnessMap, vWp.xz*.021+.37).g*.55 + texture2D(map, vWp.xz*.047).g*.55)*wetHere, film = wetHere*(.55+.45*pool); roughnessFactor = mix(roughnessFactor, .05, film*.8); diffuseColor.rgb *= mix(1., .42, film);`);
       f = f.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        { vec3 up = normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz); normal = normalize(mix(normal, up, pool*.93)); float near = exp(-length(vWp-cameraPosition)*.16); vec2 rp = ripples(vWp.xz, uTime)*uRain*uWet*near*.32; normal = normalize(normal + (viewMatrix*vec4(rp.x,0.,rp.y,0.)).xyz); }`);
+        { vec3 up = normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz); normal = normalize(mix(normal, up, pool*.93)); float near = exp(-length(vWp-cameraPosition)*.16); vec2 rp = ripples(vWp.xz, uTime)*uRain*wetHere*near*.32; normal = normalize(normal + (viewMatrix*vec4(rp.x,0.,rp.y,0.)).xyz); }`);
       f = f.replace('#include <opaque_fragment>', `if (uMirrorOn > .5) { vec3 wn = normalize((vec4(normal,0.)*viewMatrix).xyz), v = normalize(cameraPosition-vWp); vec2 suv = gl_FragCoord.xy/uRes; float d = length(cameraPosition-vWp);
           vec2 j = (vec2(h21(gl_FragCoord.xy+uSeed*91.), h21(gl_FragCoord.yx+uSeed*57.+3.))-.5)*(.012+.07*(1.-pool)); vec2 off = wn.xz*.55+j; suv += vec2(off.x, abs(off.y)*.8+j.y*2.2)*vec2(1.,1.)/(1.+d*.06);
           float fr = .035+.965*pow(1.-max(dot(v, normalize(mix(vec3(0.,1.,0.),wn,.4))),0.),5.); outgoingLight = mix(outgoingLight, outgoingLight*.55 + min(texture2D(uMirror, vec2(1.-suv.x, suv.y)).rgb, vec3(6.))*(.25+.75*pool), clamp(film*(fr*.9+.16*pool+.05), 0., 1.)); }\n#include <opaque_fragment>`);

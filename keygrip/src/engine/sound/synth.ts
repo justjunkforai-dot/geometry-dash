@@ -32,6 +32,15 @@ export const silence = (rate: number, seconds: number): Channels => {
   return [new Float32Array(n), new Float32Array(n)];
 };
 
+export const hertz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
+
+/** Sawtooth without the harsh mirror tones of a naive one. */
+export const saw = (phase: number, step: number) => {
+  let v = 2 * phase - 1;
+  if (phase < step) { const x = phase / step; v -= x + x - x * x - 1; } else if (phase > 1 - step) { const x = (phase - 1) / step; v -= x * x + x + x + 1; }
+  return v;
+};
+
 const sides = (pan: number): [number, number] => {
   const a = (Math.max(-1, Math.min(1, pan)) + 1) * Math.PI / 4;
   return [Math.cos(a), Math.sin(a)];

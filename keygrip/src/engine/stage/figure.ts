@@ -1,4 +1,5 @@
-import { BackSide, BufferAttribute, BufferGeometry, DoubleSide, Group, Mesh, SphereGeometry, type Material, type Object3D } from 'three';
+import { BackSide, BufferAttribute, BufferGeometry, DoubleSide, Group, Matrix4, Mesh, Quaternion, Vector3, SphereGeometry, type Material, type Object3D } from 'three';
+import { Drip } from './drip.ts';
 import { Face, FACE, type FaceKind, type FaceState } from './face.ts';
 import { babble, blink, type Limb, type Pose } from './poses.ts';
 import { plain, wrap } from './kit.ts';
@@ -11,7 +12,7 @@ export interface Build {
   chest: [number, number]; hips: [number, number];
   arm: number; thick: number;
   skin: string; hair: string; hairStyle: 'bangs' | 'short' | 'bun' | 'long' | 'curly' | 'none';
-  outfit: 'raincoat' | 'sweater' | 'coat' | 'dress' | 'overalls'; top: string; bottom: string; boots: string; accent: string;
+  outfit: 'raincoat' | 'sweater' | 'coat' | 'dress' | 'overalls' | 'longcoat'; top: string; bottom: string; boots: string; accent: string;
   hat: 'none' | 'hood' | 'beanie' | 'cap' | 'sou' | 'wide' | 'bandana'; hatColour: string;
   scarf?: string; beard?: string; face: FaceKind; fine?: boolean;
 }
@@ -24,7 +25,7 @@ interface Leg { root: Group; shin: Group; thigh: number; calf: number }
 
 /** A hand with fingers that close. Hands carry half of the acting, so every figure near the camera gets real ones. */
 export class Hand {
-  readonly root = new Group(); readonly grip = new Group(); private joints: Group[] = []; private tips: Group[] = []; private thumb = new Group(); private thumbTip = new Group();
+  readonly root = new Group(); readonly grip = new Group(); readonly joints: Group[] = []; private tips: Group[] = []; private thumb = new Group(); private thumbTip = new Group();
   constructor(size: number, skin: Material, side: number, fine: boolean) {
     const s = size, palm = part(loft(rounded(s * 0.95, s * 0.95, s * 0.5, s * 0.2, 3), { seg: 20 }), skin, 0, -s * 0.95, 0); this.root.add(palm); this.grip.position.set(0, -s * 0.95, s * 0.3); this.root.add(this.grip);
     const finger = (len: number, r: number) => loft(rounded(len, r * 2, r * 2, r * 0.95, 2.2), { seg: fine ? 14 : 8 });
@@ -32,21 +33,21 @@ export class Hand {
     const r = s * 0.145, a = part(finger(s * 0.48, r), skin), b = part(finger(s * 0.42, r * 0.95), skin); a.rotation.x = b.rotation.x = Math.PI; this.thumb.position.set(-side * s * 0.4, -s * 0.3, s * 0.12); this.thumb.rotation.set(-0.5, 0, -side * 0.75); this.thumbTip.position.y = -s * 0.38; this.thumb.add(a); this.thumbTip.add(b); this.thumb.add(this.thumbTip); this.root.add(this.thumb);
   }
   /** 0 is flat, 1 a fist. */
-  curl(k: number, thumb = k) { this.joints.forEach((j, i) => { j.rotation.x = -(0.12 + k * 1.35 + i * 0.03); }); this.tips.forEach((t) => { t.rotation.x = -(0.14 + k * 1.5); }); this.thumb.rotation.x = -0.5 - thumb * 0.5; this.thumbTip.rotation.x = -thumb * 0.8; }
+  curl(k: number, thumb = k, ahead = 0) { this.joints.forEach((j, i) => { j.rotation.x = -(0.12 + k * 1.35 + i * 0.03); }); this.tips.forEach((t) => { t.rotation.x = -(0.14 + k * 1.5); }); this.thumb.rotation.x = -0.5 - thumb * 0.5; this.thumbTip.rotation.x = -thumb * 0.8; this.thumb.rotation.y = ahead; }
 }
 
 export class Figure {
   readonly root = new Group(); readonly body = new Group(); readonly hips = new Group(); readonly chest = new Group(); readonly neck = new Group(); readonly head = new Group();
-  readonly armL: Arm; readonly armR: Arm; private legL: Leg; private legR: Leg; readonly face: Face; readonly height: number; private coat: Group | null = null; private tail: Object3D | null = null;
+  readonly armL: Arm; readonly armR: Arm; readonly legL: Leg; readonly legR: Leg; /** Coat, chains, glasses and hair of somebody who dresses up. */ readonly drip: Drip | null = null; readonly face: Face; readonly height: number; private coat: Group | null = null; private tail: Object3D | null = null;
   readonly b: Build; readonly seed: number;
   constructor(b: Build, seed = 1) {
     this.b = b; this.seed = seed; this.height = b.leg + b.torso + b.head.h + 0.02; this.root.add(this.body); this.body.add(this.hips); this.hips.add(this.chest); this.chest.add(this.neck); this.neck.position.y = b.torso + 0.01; this.neck.add(this.head);
-    const skin = stuff(b.skin, 'skin', { sheen: 0.25, clear: 0.12 }), seg = b.fine ? 64 : 32; this.face = new Face(b.face, b.head);
-    this.torso(seg); this.headOf(skin, seg); this.armL = this.arm(1, skin); this.armR = this.arm(-1, skin); this.legL = this.leg(1); this.legR = this.leg(-1);
+    const skin = stuff(b.skin, 'skin', { sheen: 0.25, clear: 0.12, bump: b.outfit === 'longcoat' ? 0.35 : 1 }), seg = b.fine ? 64 : 32; this.face = new Face(b.face, b.head);
+    this.torso(seg); this.headOf(skin, seg); this.armL = this.arm(1, skin); this.armR = this.arm(-1, skin); this.legL = this.leg(1); this.legR = this.leg(-1); if (b.outfit === 'longcoat') this.drip = new Drip(this);
   }
-  private cloth(): { colour: string; kind: string; o: Parameters<typeof stuff>[2] } { const { b } = this; return b.outfit === 'raincoat' ? { colour: b.top, kind: 'rubber', o: { clear: 0.55, bump: 1.2 } } : b.outfit === 'sweater' || b.outfit === 'overalls' ? { colour: b.top, kind: 'knit', o: { sheen: 0.5, bump: 1.3 } } : { colour: b.top, kind: 'cloth', o: { sheen: 0.3 } }; }
+  private cloth(): { colour: string; kind: string; o: Parameters<typeof stuff>[2] } { const { b } = this; return b.outfit === 'longcoat' ? { colour: '#1d2028', kind: 'cloth', o: { clear: 0.22, bump: 1.1, rough: 0.82, sheen: 0.55 } } : b.outfit === 'raincoat' ? { colour: b.top, kind: 'rubber', o: { clear: 0.55, bump: 1.2 } } : b.outfit === 'sweater' || b.outfit === 'overalls' ? { colour: b.top, kind: 'knit', o: { sheen: 0.5, bump: 1.3 } } : { colour: b.top, kind: 'cloth', o: { sheen: 0.3 } }; }
   private torso(seg: number) {
-    const { b } = this, [cw, cd] = b.chest, [hw, hd] = b.hips, c = this.cloth(), m = stuff(c.colour, c.kind, c.o), T = b.torso, long = b.outfit === 'raincoat' ? 0.17 : b.outfit === 'coat' ? 0.34 : b.outfit === 'dress' ? b.leg * 0.72 : 0, flare = b.outfit === 'raincoat' ? 1.42 : b.outfit === 'dress' ? 1.5 : 1.16, rings: Ring[] = [];
+    const { b } = this, [cw, cd] = b.chest, [hw, hd] = b.hips, c = b.outfit === 'longcoat' ? { colour: b.top, kind: 'rib', o: { sheen: 0.5, bump: 1.2 } } : this.cloth(), m = stuff(c.colour, c.kind, c.o), T = b.torso, long = b.outfit === 'raincoat' ? 0.17 : b.outfit === 'coat' ? 0.34 : b.outfit === 'dress' ? b.leg * 0.72 : 0, flare = b.outfit === 'raincoat' ? 1.42 : b.outfit === 'dress' ? 1.5 : 1.16, rings: Ring[] = [];
     const end = -long * (T / 0.4);
     if (long) { rings.push({ y: end, w: hw * flare * 0.96, d: hd * flare * 0.96 }, { y: end - 0.004, w: hw * flare, d: hd * flare }, { y: end + 0.012, w: hw * flare * 1.012, d: hd * flare * 1.012 }); for (let i = 1; i <= 5; i++) { const k = i / 6; rings.push({ y: end * (1 - k), w: hw * (flare + (1.06 - flare) * k ** 0.9), d: hd * (flare + (1.06 - flare) * k ** 0.9) }); } } else rings.push({ y: -0.012, w: hw * 0.92, d: hd * 0.92 }, { y: -0.02, w: hw * 1.0, d: hd * 1.0 }, { y: 0.01, w: hw * 1.06, d: hd * 1.07 });
     for (let i = 1; i <= 8; i++) { const k = i / 8, puff = Math.sin(k * Math.PI) * 0.06; rings.push({ y: T * 0.8 * k, w: hw * 1.06 + (cw - hw * 1.06) * k + cw * puff * 0.5, d: hd * 1.06 + (cd - hd * 1.06) * k + cd * puff, n: 3.2 }); }
@@ -65,7 +66,7 @@ export class Figure {
     if (b.outfit === 'overalls') { const o = stuff(b.bottom, 'cloth', { sheen: 0.2 }); coat.add(part(loft([{ y: -0.02, w: hw * 1.09, d: hd * 1.1 }, { y: T * 0.34, w: hw * 1.1, d: hd * 1.14 }, { y: T * 0.37, w: hw * 1.08, d: hd * 1.12 }], { seg, open: true }), o)); const bib = part(loft(rounded(T * 0.36, cw * 0.56, 0.03, 0.02, 5), { seg: 28 }), o, 0, T * 0.34, cd * 0.52); bib.rotation.x = -0.05; coat.add(bib); for (const s of [-1, 1]) { coat.add(part(lock([[s * cw * 0.22, T * 0.68, cd * 0.53], [s * cw * 0.25, T * 0.96, cd * 0.3], [s * cw * 0.2, T * 0.95, -cd * 0.3], [s * cw * 0.1, T * 0.5, -cd * 0.56]], () => 0.02, { flat: 0.4 }), o)); button(s * cw * 0.22, T * 0.68, cd * 0.56, 0.018, '#c9a24a', 0.9); } }
     if (b.outfit === 'coat') for (const s of [-1, 1]) for (let i = 0; i < 3; i++) button(s * cw * 0.14, T * (0.62 - i * 0.24), cd * 0.56, 0.018, '#c9a24a', 0.9);
     if (b.outfit === 'sweater') { const hem = part(loft([{ y: -0.03, w: hw * 1.04, d: hd * 1.04 }, { y: -0.02, w: hw * 1.09, d: hd * 1.1 }, { y: 0.03, w: hw * 1.1, d: hd * 1.11 }, { y: 0.045, w: hw * 1.06, d: hd * 1.07 }], { seg, open: true }), stuff(b.top, 'rib', { sheen: 0.5 })); coat.add(hem); }
-    if (b.scarf) this.scarf(b.scarf, seg);
+    if (b.outfit === 'longcoat') coat.add(part(loft([{ y: T * 0.9, w: cw * 0.56, d: cd * 0.94, n: 2.4 }, { y: T * 1.02, w: cw * 0.5, d: cd * 0.86, n: 2.4 }, { y: T * 1.05, w: cw * 0.46, d: cd * 0.8, n: 2.4 }], { seg: 40 }), stuff(b.top, 'rib', { sheen: 0.5, bump: 1.4 }))); if (b.scarf) this.scarf(b.scarf, seg);
   }
   private scarf(colour: string, seg: number) {
     const { b } = this, m = stuff(colour, 'knit', { sheen: 0.6, bump: 1.5 }), w = Math.max(b.chest[0] * 0.74, b.head.w * 0.74), d = Math.max(b.chest[1] * 0.98, b.head.d * 0.74), y = b.torso * 0.93, r = b.thick * 0.42;
@@ -75,7 +76,7 @@ export class Figure {
     void seg; this.chest.add(end); this.tail = end;
   }
   private headOf(skin: Material, seg: number) {
-    const { b } = this, { w, h, d, n } = b.head; this.head.add(part(loft(rounded(h, w, d, Math.min(w, d) * 0.26, n), { seg }), skin)); this.head.add(this.face.mesh);
+    const { b } = this, { w, h, d, n } = b.head; this.head.add(part(loft(rounded(h, w, d, Math.min(w, d) * 0.26, n, { bottom: b.outfit === 'longcoat' ? 0.86 : 1 }), { seg }), skin)); this.head.add(this.face.mesh);
     const nose = part(loft(rounded(0.05 * w / 0.44, 0.06 * w / 0.44, 0.05 * w / 0.44, 0.02, 2.4), { seg: 20 }), skin, 0, h * 0.4, d * 0.5 - 0.004); this.head.add(nose);
     if (b.hat !== 'hood') for (const s of [-1, 1]) { const ear = part(new SphereGeometry(1, 20, 14), skin, s * w * 0.5, h * 0.48, -0.01); ear.scale.set(0.028, 0.05, 0.036); this.head.add(ear); }
     this.hairOf(); this.hatOf(seg);
@@ -103,13 +104,13 @@ export class Figure {
       const m = stuff(col, 'knit', { sheen: 0.6, bump: 1.5 }); this.head.add(part(loft([{ y: h * 0.7, w: w * 1.1, d: d * 1.12 }, { y: h * 0.98, w: w * 1.13, d: d * 1.14 }, { y: h * 1.14, w: w * 1.0, d: d * 1.0 }, { y: h * 1.25, w: w * 0.7, d: d * 0.7, n: 2.6 }, { y: h * 1.3, w: w * 0.3, d: d * 0.3, n: 2 }], { seg }), m), part(loft([{ y: h * 0.66, w: w * 1.1, d: d * 1.12 }, { y: h * 0.67, w: w * 1.17, d: d * 1.19 }, { y: h * 0.84, w: w * 1.18, d: d * 1.2 }, { y: h * 0.86, w: w * 1.1, d: d * 1.12 }], { seg, open: true }), stuff(col, 'rib', { sheen: 0.6 }))); const pom = new Group(); for (let i = 0; i < 70; i++) { const a = i * 2.399, y = 1 - (i + 0.5) / 35, r = Math.sqrt(Math.max(0, 1 - y * y)), R = w * 0.15; pom.add(part(lock([[0, 0, 0], [Math.cos(a) * r * R, y * R, Math.sin(a) * r * R]], (k) => 0.008 + k * 0.005, { seg: 5, steps: 2 }), stuff(b.accent, null, { rough: 0.9, sheen: 0.8 }))); } pom.position.y = h * 1.36; this.head.add(pom);
     } else if (b.hat === 'cap' || b.hat === 'sou' || b.hat === 'wide') {
       const m = stuff(col, b.hat === 'sou' ? 'rubber' : 'cloth', b.hat === 'sou' ? { clear: 0.5 } : { sheen: 0.3 }), brim = b.hat === 'wide' ? 1.85 : 1.5; this.head.add(part(loft([{ y: h * 0.8, w: w * 1.1, d: d * 1.12 }, { y: h * 1.02, w: w * 1.1, d: d * 1.1 }, { y: h * 1.2, w: w * 0.92, d: d * 0.92 }, { y: h * 1.28, w: w * 0.5, d: d * 0.5, n: 2.4 }], { seg }), m));
-      if (b.hat === 'cap') { const p = part(loft([{ y: 0, w: w * 0.9, d: 0.022, n: 4 }, { y: 0.09, w: w * 0.84, d: 0.02, n: 4 }, { y: 0.13, w: w * 0.6, d: 0.016, n: 3 }], { seg: 32 }), stuff('#14161c', 'rubber', { clear: 0.7 }), 0, h * 0.84, d * 0.5); p.rotation.x = 1.75; this.head.add(p); } else this.head.add(part(loft([{ y: h * 0.84, w: w * 1.08, d: d * 1.08 }, { y: h * 0.8, w: w * brim * 0.98, d: d * brim * (b.hat === 'sou' ? 1.06 : 1), z: b.hat === 'sou' ? -0.03 : 0 }, { y: h * 0.785, w: w * brim, d: d * brim * (b.hat === 'sou' ? 1.08 : 1), z: b.hat === 'sou' ? -0.03 : 0 }, { y: h * 0.77, w: w * brim * 0.97, d: d * brim }, { y: h * 0.82, w: w * 1.0, d: d * 1.0 }], { seg, open: true }), m));
+      if (b.hat === 'cap') { const p = part(loft([{ y: 0, w: w * 0.9, d: 0.022, n: 4 }, { y: 0.09, w: w * 0.84, d: 0.02, n: 4 }, { y: 0.13, w: w * 0.6, d: 0.016, n: 3 }], { seg: 32 }), stuff('#14161c', 'rubber', { clear: 0.7 }), 0, h * 0.84, d * 0.5); p.rotation.x = 1.75; this.head.add(p); } else this.head.add(part(loft([{ y: h * 0.815, w: w * 1.0, d: d * 1.0 }, { y: h * (b.hat === 'sou' ? 0.72 : 0.77), w: w * brim * 0.97, d: d * brim, z: b.hat === 'sou' ? -0.035 : 0 }, { y: h * (b.hat === 'sou' ? 0.735 : 0.785), w: w * brim, d: d * brim * (b.hat === 'sou' ? 1.08 : 1), z: b.hat === 'sou' ? -0.04 : 0 }, { y: h * (b.hat === 'sou' ? 0.755 : 0.8), w: w * brim * 0.98, d: d * brim * (b.hat === 'sou' ? 1.06 : 1), z: b.hat === 'sou' ? -0.035 : 0 }, { y: h * 0.87, w: w * 1.08, d: d * 1.08 }], { seg, open: true }), m));
     } else if (b.hat === 'bandana') this.head.add(part(loft([{ y: h * 0.72, w: w * 1.1, d: d * 1.12 }, { y: h * 0.96, w: w * 1.13, d: d * 1.14 }, { y: h * 1.12, w: w * 0.96, d: d * 0.96 }, { y: h * 1.17, w: w * 0.5, d: d * 0.5, n: 2.4 }], { seg }), stuff(col, 'cloth', { sheen: 0.3 })));
   }
   private arm(side: number, skin: Material): Arm {
     const { b } = this, c = this.cloth(), m = stuff(c.colour, c.kind, c.o), root = new Group(), fore = new Group(), t = b.thick, up = b.arm * 0.5, low = b.arm * 0.5; root.position.set(side * (b.chest[0] * 0.5 - t * 0.1), b.torso * 0.86, 0);
     root.add(part(loft(rounded(up + t * 0.75, t * 1.22, t * 1.22, t * 0.55, 2.7, { bottom: 0.86 }), { seg: 30 }), m, 0, -up - t * 0.2, 0)); fore.position.y = -up; root.add(fore);
-    const wide = b.outfit === 'raincoat' || b.outfit === 'coat' ? 1.22 : 1.0, len = low * 0.92; fore.add(part(loft([{ y: -len - 0.004, w: t * 0.9 * wide, d: t * 0.9 * wide, n: 2.6 }, { y: -len - 0.01, w: t * 1.02 * wide, d: t * 1.02 * wide, n: 2.6 }, { y: -len + 0.012, w: t * 1.05 * wide, d: t * 1.05 * wide, n: 2.6 }, { y: -len * 0.5, w: t * 1.04, d: t * 1.04, n: 2.7 }, { y: 0, w: t * 1.06, d: t * 1.06, n: 2.7 }, { y: t * 0.3, w: t * 0.9, d: t * 0.9, n: 2.5 }, { y: t * 0.46, w: t * 0.45, d: t * 0.45, n: 2.2 }], { seg: 30 }), m));
+    const wide = b.outfit === 'raincoat' || b.outfit === 'coat' || b.outfit === 'longcoat' ? 1.22 : 1.0, len = low * 0.92; fore.add(part(loft([{ y: -len - 0.004, w: t * 0.9 * wide, d: t * 0.9 * wide, n: 2.6 }, { y: -len - 0.01, w: t * 1.02 * wide, d: t * 1.02 * wide, n: 2.6 }, { y: -len + 0.012, w: t * 1.05 * wide, d: t * 1.05 * wide, n: 2.6 }, { y: -len * 0.5, w: t * 1.04, d: t * 1.04, n: 2.7 }, { y: 0, w: t * 1.06, d: t * 1.06, n: 2.7 }, { y: t * 0.3, w: t * 0.9, d: t * 0.9, n: 2.5 }, { y: t * 0.46, w: t * 0.45, d: t * 0.45, n: 2.2 }], { seg: 30 }), m));
     if (b.outfit === 'sweater' || b.outfit === 'overalls') fore.add(part(loft([{ y: -len - 0.02, w: t * 0.9, d: t * 0.9, n: 2.6 }, { y: -len - 0.016, w: t * 1.08, d: t * 1.08, n: 2.6 }, { y: -len + 0.03, w: t * 1.12, d: t * 1.12, n: 2.6 }, { y: -len + 0.04, w: t * 1.0, d: t * 1.0, n: 2.6 }], { seg: 30, open: true }), stuff(b.top, 'rib', { sheen: 0.5 })));
     const hand = new Hand(t * 0.74, skin, side, !!b.fine); hand.root.position.y = -len + 0.004; hand.root.rotation.y = -side * 1.2; hand.curl(0.3); fore.add(hand.root); this.chest.add(root); return { root, fore, hand };
   }
@@ -128,9 +129,26 @@ export class Figure {
     set(this.armL, p.armL, 1); set(this.armR, p.armR, -1); const high = Math.max(reach(this.legL, p.legL, 1), reach(this.legR, p.legR, -1));
     this.hips.position.y = high + p.lift * this.height; this.chest.rotation.set(p.lean, p.twist, -p.side, 'YXZ'); this.neck.rotation.set(p.nod, p.look, p.tilt, 'YXZ'); this.chest.scale.set(1 - p.squash * 0.5, 1 + p.squash, 1 - p.squash * 0.5);
     this.body.rotation.x = -p.lie * Math.PI / 2; this.body.position.y = Math.abs(p.lie) * b.chest[1] * 0.6; this.root.scale.setScalar(p.scale);
+    this.drip?.move(p, t, wind);
     if (this.tail) { this.tail.rotation.x = -0.12 - wind * (0.8 + 0.5 * Math.sin(t * 5.1 + this.seed)) + Math.max(0, p.lean) * -0.6; this.tail.rotation.z = wind * (0.5 + 0.5 * Math.sin(t * 3.7 + this.seed * 2)); }
     if (this.coat && (b.outfit === 'raincoat' || b.outfit === 'coat')) this.coat.rotation.z = Math.sin(t * 2.3 + this.seed) * 0.008 * (1 + wind * 3);
   }
+  /**
+   * Brings a hand to `point` and closes it around a rod that runs along `axis`, both in world space. Call it after `pose`.
+   * Elbow and shoulder follow. `out` is how far the elbow points away from the body.
+   */
+  hold(side: 'L' | 'R', point: Vector3, axis: Vector3, curl = 0.85, out = 0.5) {
+    const arm = side === 'L' ? this.armL : this.armR, sg = side === 'L' ? 1 : -1, s = this.b.thick * 0.74, up = this.b.arm * 0.5, low = up * 0.92 - 0.004; this.root.updateMatrixWorld(true);
+    const inv = this.chest.matrixWorld.clone().invert(), goal = point.clone().applyMatrix4(inv), rod = axis.clone().transformDirection(inv), from = arm.root.position, pole = new Vector3(sg * out, -1, -0.45).normalize(), turn = new Quaternion(), wrist = goal.clone(), u = new Vector3(), f = new Vector3(), m = new Matrix4();
+    for (let i = 0; i < 4; i++) {
+      const d = wrist.clone().sub(from), l = Math.min(d.length(), (up + low) * 0.999), dir = d.normalize(), a = Math.acos(Math.max(-1, Math.min(1, (up * up + l * l - low * low) / (2 * up * l)))), bend = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize(); u.copy(dir).multiplyScalar(Math.cos(a)).addScaledVector(bend, Math.sin(a)); const elbow = from.clone().addScaledVector(u, up); f.copy(from).addScaledVector(dir, l).sub(elbow).normalize();
+      // Fingers go around the rod, so the rod is the hand's own x axis.
+      const x = rod.clone().multiplyScalar(-sg), y = f.clone().multiplyScalar(-1); y.addScaledVector(x, -y.dot(x)).normalize(); const z = x.clone().cross(y); turn.setFromRotationMatrix(m.makeBasis(x, y, z)); wrist.copy(goal).sub(new Vector3(0, -s * 0.95, s * 0.3).applyQuaternion(turn));
+    }
+    const fwd = f.clone().addScaledVector(u, -f.dot(u)); if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, 1); fwd.normalize(); const y = u.clone().multiplyScalar(-1), q = new Quaternion().setFromRotationMatrix(m.makeBasis(y.clone().cross(fwd), y, fwd)), b = Math.acos(Math.max(-1, Math.min(1, u.dot(f)))); arm.root.quaternion.copy(q); arm.fore.rotation.set(-b, 0, 0); arm.hand.root.quaternion.copy(q.clone().multiply(arm.fore.quaternion).invert().multiply(turn)); arm.hand.curl(curl);
+  }
+  /** Lets go again. */
+  free(side: 'L' | 'R', curl = 0.3) { const arm = side === 'L' ? this.armL : this.armR; arm.hand.root.rotation.set(0, side === 'L' ? -1.2 : 1.2, 0); arm.hand.curl(curl); }
   feel(s: Partial<FaceState>, t: number, talk = 0) { const f = { ...FACE, ...s }; this.face.draw({ ...f, open: f.open * blink(t, this.seed), mouth: Math.max(f.mouth, talk * babble(t, this.seed)) }); }
 }
 /** A curved sheet along the upper edge of the hood, longest in the middle. */

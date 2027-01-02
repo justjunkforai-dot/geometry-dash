@@ -3,24 +3,29 @@ import { clamp, smooth } from '../math.ts';
 import { CEILING, limit } from './limiter.ts';
 import { material } from './material.ts';
 import type { Channels } from './material.ts';
+import { SONGS, compose } from './phonk.ts';
+import type { Cue, Mood, Song } from './phonk.ts';
 import { random, seedFor, wander } from './random.ts';
 import type { Random } from './random.ts';
 import { board } from './stage.ts';
 import type { Stage } from './stage.ts';
-import { BELL, addBurst, addDrop, addGrain, impact, saturate, silence, taper } from './synth.ts';
+import { BELL, addBurst, addDrop, addGrain, hertz, impact, saturate, saw, silence, taper } from './synth.ts';
 
-/** Four instrumental beds, arranged to the length of the film. The first beat is the first sample. */
+export type { Cue, Mood };
+
+/** Instrumental beds, arranged to the length of the film. The first beat is the first sample. */
 
 export const SCORES: { id: string; label: string; hint: string; bpm: number }[] = [
   { id: 'pulse', label: 'Pulse', hint: 'Driving strings and deep drums', bpm: 120 },
   { id: 'drift', label: 'Drift', hint: 'Slow, warm and wide open', bpm: 70 },
   { id: 'swagger', label: 'Swagger', hint: 'A dusty half-time beat', bpm: 84 },
   { id: 'lift', label: 'Lift', hint: 'Bright plucks that keep building', bpm: 110 },
+  { id: 'phonk', label: 'Phonk', hint: 'Cowbells over clipped bass, dark and fast', bpm: 168 },
+  { id: 'funk', label: 'Melodic funk', hint: 'A sung hook over a hard Brazilian beat', bpm: 130 },
 ];
 
 /* ---- instruments ---- */
 
-const hertz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 const drop = (t: number, decay: number) => Math.exp(-t / decay);
 
 const kick = (rate: number, rand: Random, o: { to: number; decay: number; snap: number }): Channels => {
@@ -52,13 +57,6 @@ const hat = (rate: number, rand: Random, decay: number): Channels => {
   const out = silence(rate, decay * 6);
   addBurst(out, rate, { length: decay * 6, mode: 'high', f: () => 7200, gain: (t) => 0.5 * Math.min(1, t / 0.0008) * drop(t, decay), width: 0.5 }, rand);
   return taper(out, rate, decay);
-};
-
-/** Sawtooth without the harsh mirror tones of a naive one. */
-const saw = (phase: number, step: number) => {
-  let v = 2 * phase - 1;
-  if (phase < step) { const x = phase / step; v -= x + x - x * x - 1; } else if (phase > 1 - step) { const x = (phase - 1) / step; v -= x * x + x + x + 1; }
-  return v;
 };
 
 /** Several detuned saws through a filter that closes: a section of strings playing one short note, or a synth bass. */
@@ -293,17 +291,50 @@ function* lift(s: Session): Generator<void> {
   s.hit(bell(86), s.end + 0.11, 0.2, { send: 0.7 });
 }
 
-/** The piece, the lift of its top end in dB, its level (so all four sit equally loud) and the least time the last chord gets to ring. */
-const PIECES: Record<string, { /** Yields at every bar. */ play: (s: Session) => Generator<void>; air: number; level: number; ring: number }> = {
+interface Piece { /** Brings all pieces to the same loudness. */ level: number; /** The least time the last chord gets to ring. */ ring: number }
+/** Pieces played on the desk above. */
+interface Bed extends Piece { /** Yields at every bar. */ play: (s: Session) => Generator<void>; /** Lift of the top end in dB. */ air: number }
+/** Pieces that follow a story by themselves. */
+interface Tale extends Piece { song: Song }
+
+const PIECES: Record<string, Bed | Tale> = {
   pulse: { play: pulse, air: 3, level: 0.79, ring: 1.8 }, drift: { play: drift, air: 4, level: 1.16, ring: 2.6 },
   swagger: { play: swagger, air: 3, level: 0.78, ring: 1.6 }, lift: { play: lift, air: 0, level: 0.84, ring: 1.8 },
+  phonk: { song: SONGS.phonk, level: 0.38, ring: 1.8 }, funk: { song: SONGS.funk, level: 0.43, ring: 1.8 },
 };
 
-/** Renders a score of exactly `duration` seconds. Beats fall on multiples of 60 / bpm from the first sample. */
-export async function renderScore(id: string, duration: number, seed: number, sampleRate = 48000): Promise<AudioBuffer> {
+/** The simple way through a story, for pieces that were not written for one: silence in a hush, further away while it is tense. */
+function follow(out: Channels, rate: number, cues: readonly Cue[]) {
+  const marks = [{ at: -1, mood: 'tense' as Mood }, ...cues.filter((c) => Number.isFinite(c.at)).sort((a, b) => a.at - b.at)], glide = 1 - Math.exp(-1 / (0.018 * rate));
+  const start = marks.filter((m) => m.at <= 0).at(-1)?.mood;
+  for (const x of out) for (let i = 0, k = 0, gain = start === 'hush' ? 0 : start === 'tense' ? 0.7 : 1, open = start === 'tense' ? 0 : 1, a = 0, b = 0; i < x.length; i++) {
+    while (k + 1 < marks.length && marks[k + 1].at * rate <= i) k++;
+    const mood = marks[k].mood;
+    gain += ((mood === 'hush' ? 0 : mood === 'tense' ? 0.7 : 1) - gain) * glide; open += ((mood === 'tense' ? 0 : 1) - open) * glide;
+    a += (x[i] - a) * 0.14; b += (a - b) * 0.14;
+    x[i] = (b + (x[i] - b) * open) * (gain < 1e-4 ? 0 : gain);
+  }
+}
+
+/**
+ * Renders a score of exactly `duration` seconds. Beats fall on multiples of 60 / bpm from the first sample. Cues arrange
+ * it to a story: every cue but 'hush' starts the beat of phonk and funk afresh, so a drop lands exactly where it is asked for.
+ */
+export async function renderScore(id: string, duration: number, seed: number, sampleRate = 48000, cues?: readonly Cue[]): Promise<AudioBuffer> {
   const about = SCORES.find((s) => s.id === id);
   if (!about) throw new RangeError(`There is no score called "${id}".`);
   const piece = PIECES[id], length = Math.max(1, Math.round(duration * sampleRate)), beat = 60 / about.bpm, bar = beat * 4;
+  const finish = (mix: AudioBuffer, out: Channels) => {
+    const fade = Math.min(1.2, duration * 0.2);
+    for (const c of out) for (let i = 0; i < length; i++) c[i] *= piece.level * smooth(0, 1, (duration - i / sampleRate) / fade);
+    limit(out, sampleRate, CEILING, 0.12);
+    return mix;
+  };
+  if ('song' in piece) {
+    const mix = new AudioBuffer({ numberOfChannels: 2, length, sampleRate }), made = await compose(piece.song, { id, duration, ring: piece.ring, bpm: about.bpm, seed, rate: sampleRate, cues });
+    made.forEach((c, i) => mix.copyToChannel(c as Float32Array<ArrayBuffer>, i));
+    return finish(mix, [mix.getChannelData(0), mix.getChannelData(1)]);
+  }
   const ctx = new OfflineAudioContext(2, length, sampleRate);
   // Too short for a bar and an ending: just the last chord.
   const bars = duration < bar + 1 ? 0 : Math.max(1, Math.floor((duration - piece.ring) / bar + 1e-6)), end = bars * bar;
@@ -342,8 +373,6 @@ export async function renderScore(id: string, duration: number, seed: number, sa
     source.buffer = buffer; source.connect(to); source.start(0);
   }
   const mix = await ctx.startRendering(), out: Channels = [mix.getChannelData(0), mix.getChannelData(1)];
-  const fade = Math.min(1.2, duration * 0.2);
-  for (const c of out) for (let i = 0; i < length; i++) c[i] *= piece.level * smooth(0, 1, (duration - i / sampleRate) / fade);
-  limit(out, sampleRate, CEILING, 0.12);
-  return mix;
+  if (cues?.length) follow(out, sampleRate, cues);
+  return finish(mix, out);
 }

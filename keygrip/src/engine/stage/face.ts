@@ -16,22 +16,24 @@ export interface FaceState {
   blush: number; tears: number; snow?: number;
 }
 export const FACE: FaceState = { open: 0.62, gx: 0, gy: 0, pupil: 1, brow: 0, raise: 0, smile: 0.1, mouth: 0, round: 0, teeth: 0, blush: 0.35, tears: 0 };
-export interface FaceKind { iris: string; line: string; brows: string; lash: number; freckles?: boolean; lips?: string; old?: boolean; /** Eyes that shine in the dark, without a white. */ shine?: string }
+export interface FaceKind { iris: string; line: string; brows: string; lash: number; freckles?: boolean; lips?: string; old?: boolean; /** Eyes that shine in the dark, without a white. */ shine?: string; /** The night sky instead of eyes. */ cosmic?: boolean; /** A small star under the left eye. */ mark?: string }
 
 const N = 1024;
 export class Face {
-  readonly canvas = document.createElement('canvas'); private g: CanvasRenderingContext2D; private key = ''; private kind: FaceKind;
+  readonly canvas = document.createElement('canvas'); private g: CanvasRenderingContext2D; private key = ''; private kind: FaceKind; private glow: { c: HTMLCanvasElement; g: CanvasRenderingContext2D; t: CanvasTexture } | null = null;
   readonly texture: CanvasTexture; readonly mesh: Mesh;
   constructor(kind: FaceKind, head: { w: number; h: number; d: number; n: number }) {
     this.kind = kind;     this.canvas.width = this.canvas.height = N; this.g = this.canvas.getContext('2d')!; this.texture = new CanvasTexture(this.canvas); this.texture.colorSpace = SRGBColorSpace; this.texture.anisotropy = 8; this.texture.minFilter = LinearMipmapLinearFilter;
-    this.mesh = new Mesh(patch(head.w, head.h, head.d, head.n), new MeshPhysicalMaterial({ map: this.texture, transparent: true, roughness: 0.42, clearcoat: 0.3, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false, ...(kind.shine ? { emissiveMap: this.texture, emissive: 0xffffff, emissiveIntensity: 2.4 } : null) })); this.mesh.receiveShadow = true;
+    if (kind.cosmic) { const c = document.createElement('canvas'); c.width = c.height = N; const t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace; this.glow = { c, g: c.getContext('2d')!, t }; }
+    this.mesh = new Mesh(patch(head.w, head.h, head.d, head.n), new MeshPhysicalMaterial({ map: this.texture, transparent: true, roughness: 0.42, clearcoat: 0.3, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false, ...(kind.shine ? { emissiveMap: this.texture, emissive: 0xffffff, emissiveIntensity: 2.4 } : this.glow ? { emissiveMap: this.glow.t, emissive: 0xffffff, emissiveIntensity: 2.6 } : null) })); this.mesh.receiveShadow = true;
   }
   draw(s: FaceState) {
     const q = (v: number, n = 24) => Math.round(v * n) / n, f = { ...s, open: q(s.open, 30), gx: q(s.gx), gy: q(s.gy), pupil: q(s.pupil), brow: q(s.brow), raise: q(s.raise), smile: q(s.smile), mouth: q(s.mouth, 20), round: q(s.round), teeth: q(s.teeth), blush: q(s.blush, 8), tears: q(s.tears, 40) }, key = JSON.stringify(f);
     if (key === this.key) return; this.key = key; const { g, kind } = this; g.clearRect(0, 0, N, N); g.lineCap = g.lineJoin = 'round';
     if (f.blush > 0) for (const x of [-1, 1]) { const cx = 512 + x * 282, grad = g.createRadialGradient(cx, 622, 4, cx, 622, 118); grad.addColorStop(0, `rgba(226,92,84,${0.5 * f.blush})`); grad.addColorStop(1, 'rgba(226,92,84,0)'); g.fillStyle = grad; g.fillRect(cx - 120, 502, 240, 240); }
     if (kind.freckles) { g.fillStyle = 'rgba(120,64,38,.42)'; for (const x of [-1, 1]) for (const [a, b, r] of [[206, 604, 7], [238, 586, 6], [262, 612, 7], [228, 630, 5], [292, 592, 5]]) { g.beginPath(); g.arc(512 + x * a, b, r, 0, 7); g.fill(); } }
-    for (const side of [-1, 1]) this.eye(side, f); this.mouthOf(f); this.texture.needsUpdate = true;
+    if (this.glow) { this.glow.g.fillStyle = '#000'; this.glow.g.fillRect(0, 0, N, N); } if (kind.mark) { g.fillStyle = kind.mark; g.beginPath(); for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283, r = i % 2 ? 7 : i % 4 ? 20 : 31; g.lineTo(512 + 232 + Math.sin(a) * r, 642 + Math.cos(a) * r); } g.closePath(); g.fill(); }
+    for (const side of [-1, 1]) this.eye(side, f); this.mouthOf(f); this.texture.needsUpdate = true; if (this.glow) this.glow.t.needsUpdate = true;
   }
   private eye(side: number, f: FaceState) {
     const { g, kind } = this, cx = 512 + side * 205, cy = 500, w = 92, h = 92; g.save(); g.translate(cx, cy);
@@ -39,10 +41,11 @@ export class Face {
     const o = f.open, top = -h * (o * 2 - 1), low = h * 0.8, smile = Math.max(0, f.smile - 0.5) * 34;
     if (o > 0.07) {
       g.save(); g.beginPath(); g.moveTo(-w - 6, 26); g.bezierCurveTo(-w, top * 1.05 - 6, -w * 0.2, top * 1.28, w * 0.25 * side, top * 1.24); g.bezierCurveTo(w * 0.72, top * 1.1, w + 4, top * 0.5, w + 6, 26); g.bezierCurveTo(w * 0.7, low - smile, -w * 0.7, low - smile, -w - 6, 26); g.closePath(); g.clip();
+      if (kind.cosmic) { const clip = new Path2D(); clip.moveTo(-w - 6, 26); clip.bezierCurveTo(-w, top * 1.05 - 6, -w * 0.2, top * 1.28, w * 0.25 * side, top * 1.24); clip.bezierCurveTo(w * 0.72, top * 1.1, w + 4, top * 0.5, w + 6, 26); clip.bezierCurveTo(w * 0.7, low - smile, -w * 0.7, low - smile, -w - 6, 26); this.sky(g, side, f, 1); if (this.glow) { const e = this.glow.g; e.save(); e.translate(cx, cy); e.clip(clip); this.sky(e, side, f, 0.9); e.restore(); } } else {
       const white = g.createLinearGradient(0, -h, 0, h); white.addColorStop(0, '#c9cfdd'); white.addColorStop(0.45, '#fbfbff'); g.fillStyle = white; g.fillRect(-150, -150, 300, 300);
       const ix = f.gx * 36, iy = f.gy * 32 + 6, r = 66, iris = g.createRadialGradient(ix, iy + 22, 6, ix, iy, r); iris.addColorStop(0, tint(kind.iris, 0.5)); iris.addColorStop(0.62, kind.iris); iris.addColorStop(1, tint(kind.iris, -0.45)); g.fillStyle = iris; g.beginPath(); g.arc(ix, iy, r, 0, 7); g.fill();
       g.strokeStyle = 'rgba(255,255,255,.16)'; g.lineWidth = 3; for (let i = 0; i < 26; i++) { const a = (i / 26) * 6.283; g.beginPath(); g.moveTo(ix + Math.cos(a) * 34, iy + Math.sin(a) * 34); g.lineTo(ix + Math.cos(a) * 58, iy + Math.sin(a) * 58); g.stroke(); }
-      g.fillStyle = '#0c0d14'; g.beginPath(); g.arc(ix, iy, 31 * f.pupil, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.ellipse(ix + 22, iy - 24, 15, 18, 0.4, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.arc(ix - 22, iy + 26, 8, 0, 7); g.fill();
+      g.fillStyle = '#0c0d14'; g.beginPath(); g.arc(ix, iy, 31 * f.pupil, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.ellipse(ix + 22, iy - 24, 15, 18, 0.4, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.arc(ix - 22, iy + 26, 8, 0, 7); g.fill(); }
       const shade = g.createLinearGradient(0, top * 1.2, 0, top * 1.2 + 60); shade.addColorStop(0, 'rgba(20,18,40,.5)'); shade.addColorStop(1, 'rgba(20,18,40,0)'); g.fillStyle = shade; g.fillRect(-150, top * 1.3, 300, 80); g.restore();
       g.strokeStyle = kind.line; g.lineWidth = 15; g.beginPath(); g.moveTo(-w - 8, 26 - (side < 0 ? 8 : 0)); g.bezierCurveTo(-w, top * 1.05 - 6, -w * 0.2, top * 1.28, w * 0.25 * side, top * 1.24); g.bezierCurveTo(w * 0.72, top * 1.1, w + 4, top * 0.5, w + 8, 26 - (side > 0 ? 8 : 0)); g.stroke();
       g.globalAlpha = 0.35; g.lineWidth = 5; g.beginPath(); g.moveTo(-w * 0.7, low * 0.8 - smile); g.quadraticCurveTo(0, low * 1.02 - smile, w * 0.7, low * 0.8 - smile); g.stroke(); g.globalAlpha = 1;
@@ -55,6 +58,13 @@ export class Face {
     g.save(); g.translate(0, -138 - f.raise * 46 - Math.max(0, o - 0.7) * 30); g.rotate(-side * -f.brow * 0.42); g.fillStyle = kind.brows; g.beginPath(); g.moveTo(-side * 88, 12); g.quadraticCurveTo(-side * 20, -26, side * 96, 8); g.quadraticCurveTo(side * 10, 4, -side * 82, 36); g.closePath(); g.fill(); g.restore();
     if (f.tears > 0) { const t = f.tears; g.fillStyle = 'rgba(150,208,255,.85)'; g.beginPath(); g.ellipse(side * 20, 78, 52, 15, 0, 0, 7); g.fill(); for (const k of [0, 0.5]) { const p = (t * 1.7 + k + (side > 0 ? 0.25 : 0)) % 1, y = 90 + p * 300; g.beginPath(); g.moveTo(side * 34, y - 34); g.bezierCurveTo(side * 34 + 22, y, side * 34 + 18, y + 24, side * 34, y + 24); g.bezierCurveTo(side * 34 - 18, y + 24, side * 34 - 22, y, side * 34, y - 34); g.fill(); } }
     g.restore();
+  }
+  /** What is behind his eyes: an iris like a galaxy, with one star in the middle. */
+  private sky(g: CanvasRenderingContext2D, side: number, f: FaceState, k: number) {
+    const ix = f.gx * 34, iy = f.gy * 30 + 6, R = (n: number) => { const s = Math.sin(n * 91.7 + side * 13.1) * 43758.5; return s - Math.floor(s); }; g.fillStyle = '#04061a'; g.fillRect(-150, -150, 300, 300); g.globalCompositeOperation = 'lighter'; for (const [x, y, r, c] of [[-50, -20, 90, '70,40,150'], [50, 30, 100, '20,80,170'], [0, 50, 70, '150,40,110']] as const) { const q = g.createRadialGradient(x + ix * 0.4, y, 2, x + ix * 0.4, y, r); q.addColorStop(0, `rgba(${c},${0.55 * k})`); q.addColorStop(1, `rgba(${c},0)`); g.fillStyle = q; g.fillRect(-150, -150, 300, 300); }
+    for (let i = 0; i < 46; i++) { g.fillStyle = `rgba(215,228,255,${(0.35 + 0.65 * R(i)) * k})`; g.beginPath(); g.arc((R(i + 50) - 0.5) * 220 + ix * 0.4, (R(i + 90) - 0.5) * 190, 1.3 + 2.6 * R(i + 7) ** 3, 0, 7); g.fill(); }
+    for (let i = 0; i < 260; i++) { const a = i * 0.061 + (i % 2) * Math.PI, r = 14 + (i / 260) * 52, x = ix + Math.cos(a) * r, y = iy + Math.sin(a) * r * 0.94; g.fillStyle = `rgba(${150 + 90 * (1 - i / 260)},${200 + 30 * R(i)},255,${0.34 * (1 - (i / 260) * 0.6) * k})`; g.beginPath(); g.arc(x + (R(i) - 0.5) * 10, y + (R(i + 3) - 0.5) * 10, 3.6 + 3 * R(i + 5), 0, 7); g.fill(); }
+    g.strokeStyle = `rgba(150,205,255,${0.75 * k})`; g.lineWidth = 4.5; g.beginPath(); g.arc(ix, iy, 67, 0, 7); g.stroke(); const q = g.createRadialGradient(ix, iy, 1, ix, iy, 40); q.addColorStop(0, `rgba(255,255,255,${k})`); q.addColorStop(0.22, `rgba(215,235,255,${0.9 * k})`); q.addColorStop(1, 'rgba(120,180,255,0)'); g.fillStyle = q; g.fillRect(-150, -150, 300, 300); g.fillStyle = `rgba(255,255,255,${k})`; g.beginPath(); for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283, r = (i % 2 ? 5 : 40) * f.pupil; g.lineTo(ix + Math.sin(a) * r, iy + Math.cos(a) * r); } g.closePath(); g.fill(); g.globalCompositeOperation = 'source-over';
   }
   private mouthOf(f: FaceState) {
     const { g, kind } = this, cy = 742, w = 74 * (1 - f.round * 0.45) + f.mouth * 34 * (1 - f.round), c = -f.smile * 34, o = f.mouth * 112; g.save(); g.translate(512, cy);

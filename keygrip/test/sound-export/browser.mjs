@@ -98,6 +98,19 @@ async function sounds({ call, page, problems }) {
     const again = readSound('again.f32'), other = readSound('other.f32');
     check(x.every((v, i) => v === again[i]) && x.some((v, i) => v !== other[i]), 'the same seed repeats it, another seed varies it');
   }
+  // A story for pieces that were not written for one, held against the same seconds without it, and for one that plays it.
+  const story = [{ at: 4, mood: 'hush' }, { at: 7, mood: 'drop' }], share = (x, y, from, to) => decibels(level(x, from, to) / level(y, from, to));
+  for (const id of ['pulse', 'drift', 'swagger', 'lift']) {
+    await call('score', id, 12, 3, 'again.f32'); await call('score', id, 12, 3, 'empty.f32', []); await call('score', id, 12, 3, 'told.f32', story);
+    const plain = readSound('again.f32'), empty = readSound('empty.f32'), told = readSound('told.f32'), held = share(told, plain, 1, 3.9), hush = decibels(level(told, 4.35, 6)), back = share(told, plain, 7.1, 9);
+    check(plain.every((v, i) => v === empty[i]), `score ${id}: an empty story changes nothing`);
+    check(held < -2 && hush < -45 && Math.abs(back) < 0.5, `score ${id}: holds back (${held.toFixed(1)} dB), falls silent (${hush.toFixed(0)} dB) and returns in full (${back.toFixed(1)} dB)`);
+  }
+  for (const id of ['phonk', 'funk']) {
+    await call('score', id, 12, 3, 'told.f32', story);
+    const told = readSound('told.f32'), hush = decibels(level(told, 4.35, 6)), rise = decibels(level(told, 7, 9) / level(told, 1, 3.9)), first = told.findIndex((v, i) => i >= 6.99 * RATE * 2 && Math.abs(v) > 0.05) / 2 / RATE;
+    check(hush < -45 && rise > 2 && Math.abs(first - 7) < 0.005, `score ${id}: falls silent (${hush.toFixed(0)} dB) and drops ${((first - 7) * 1000).toFixed(1)} ms from the cue, ${rise.toFixed(1)} dB louder than before`);
+  }
   for (const d of [1, 5, 8.3]) { await call('score', 'drift', d, 1, 'again.f32'); const x = readSound('again.f32'); check(x.length === Math.round(d * RATE) * 2 && x.every(Number.isFinite) && level(x, 0, d) > 0.01 && level(x, d - 0.01, d) < 0.002, `a ${d} s score is complete`); }
 
   await page.mouse.click(5, 5);
