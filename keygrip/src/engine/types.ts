@@ -241,7 +241,7 @@ export interface ModelDetail extends ModelSummary {
 /** Files of a video model on their way to this computer. */
 export interface FilmDownload { done: number; total: number; /** Bytes per second. */ speed: number | null; file: string; checking: boolean; error: string | null }
 export interface FilmModel {
-  id: string; name: string; about: string; licence: string; sound: boolean;
+  id: string; name: string; about: string; licence: string; sound: boolean; makes: 'video' | 'picture';
   /** All files together, and those that are still missing. */
   bytes: number; missing: number; files: { name: string; folder: string; bytes: number; url: string }[];
   /** What it can start from right now. */

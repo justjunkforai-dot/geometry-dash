@@ -58,7 +58,7 @@ function TopBar() {
         <Button kind="quiet" icon="undo" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={undo} /><Button kind="quiet" icon="redo" aria-label="Redo" title="Redo" disabled={!canRedo} onClick={redo} />
         {mode && !inClaude() && <Button kind="quiet" icon="key" aria-label="Connections" title="Connections" onClick={() => ui({ dialog: 'keys' })} />}
         {inClaude() && <claude-share hidden />}
-        <Button kind={fresh ? 'primary' : 'plain'} icon="slate" onClick={() => ui({ dialog: 'director' })}>Make a film</Button><Button kind={fresh ? 'plain' : 'primary'} disabled={!film.shots.length} icon="save" aria-label="Export" title="Export" onClick={() => ui({ dialog: 'export' })}>Export</Button>
+        <Button kind={fresh ? 'primary' : 'plain'} icon="slate" aria-label="Make a film" title="Make a film" onClick={() => ui({ dialog: 'director' })}>Make a film</Button><Button kind={fresh ? 'plain' : 'primary'} disabled={!film.shots.length} icon="save" aria-label="Export" title="Export" onClick={() => ui({ dialog: 'export' })}>Export</Button>
       </div>
     </header>
   );

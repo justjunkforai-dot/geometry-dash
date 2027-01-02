@@ -4,6 +4,7 @@ import { EFFECTS } from '../../engine/effects/catalog.ts';
 import { EFFECT_FAMILIES } from '../../engine/effects/types.ts';
 import { LOOKS } from '../../engine/looks/catalog.ts';
 import { MOST_LAYERS, patchShot, toggleLayer, useShot, withMove } from '../state/film.ts';
+import { canFilm } from '../filming.ts';
 import { play, usePlayer } from '../play/player.ts';
 import { toast, ui } from '../state/ui.ts';
 import { ChartTile } from './Tile.tsx';
@@ -77,4 +78,4 @@ export function LooksPanel() {
   );
 }
 
-const ClipNote = ({ what }: { what: string }) => <Empty title={`${what} need a still picture`}><p>This shot is a video clip, so its camera work is already in it. You can still change its speed, look, text and sound.</p></Empty>;
+const ClipNote = ({ what }: { what: string }) => <Empty title={`${what} need a still picture`}><p>This shot is a video clip, so its camera work is already in it. You can still change its speed, look, text and sound.</p>{canFilm() && <Button icon="film" onClick={() => ui({ dialog: 'take' })}>Film it again</Button>}</Empty>;

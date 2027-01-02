@@ -59,7 +59,7 @@ export function KeysDialog() {
       {server ? <>
         {FREE.map(field)}
         <Local name="A writer on this computer" on={status?.local?.writer} hint="Install Ollama or LM Studio and start a model. Keygrip finds it by itself and writes your scripts with it, for free." href="https://ollama.com/download" />
-        <Local name="A painter on this computer" on={status?.local?.painter} hint="Start Stable Diffusion WebUI with its API switched on, and Keygrip makes pictures with it, for free. It needs a good graphics card." href="https://github.com/AUTOMATIC1111/stable-diffusion-webui" />
+        <Local name="A painter on this computer" on={status?.local?.painter} hint="Get Z-Image Turbo below, with one button. If you already use Stable Diffusion WebUI, start it with its API switched on." href="https://github.com/AUTOMATIC1111/stable-diffusion-webui" />
         <div className="key"><div><b>AI video on this computer</b><small>{status?.local?.filmer ? 'Found, and used from now on.' : 'Real AI clips, made by your graphics card with ComfyUI, for free.'}</small></div><Button onClick={() => ui({ dialog: 'filmer' })}>{status?.local?.filmer ? 'Models' : 'Set it up'}</Button></div>
         <div className="row"><Button icon="retry" onClick={() => void refreshStatus().catch(problem)}>Look again</Button></div>
         <details className="paid"><summary>Paid services, only if you want them</summary><p className="fine">Keys stay on your server and are never sent to the browser.</p>{PAID.map(field)}</details>

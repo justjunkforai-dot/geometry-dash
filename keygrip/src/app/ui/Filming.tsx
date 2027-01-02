@@ -49,7 +49,7 @@ function ModelRow({ m, here }: { m: FilmModel; here: boolean }) {
       {m.old && <p className="warn">ComfyUI is too old for this model. Update it, then open it again.</p>}
       {going && <><div className="progress" role="progressbar" aria-label={`Download of ${m.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)}><i style={{ transform: `scaleX(${share})` }} /></div><p className="fine">{d.checking ? 'Checking that the file is complete' : `${gigabytes(d.done)} of ${gigabytes(d.total)}${remaining(d.total - d.done, d.speed) ? `, ${remaining(d.total - d.done, d.speed)}` : ''}`}. You can close this window, it continues.</p></>}
       {d?.error && <p className="warn" role="alert">{d.error}</p>}
-      {m.missing > 0 && !going && m.ready.length === 1 && <p className="fine">{m.ready[0] === 'image' ? 'Films pictures already. The rest is for clips from words alone.' : 'Films from words already. The rest is for filming pictures.'}</p>}
+      {m.makes === 'video' && m.missing > 0 && !going && m.ready.length === 1 && <p className="fine">{m.ready[0] === 'image' ? 'Films pictures already. The rest is for clips from words alone.' : 'Films from words already. The rest is for filming pictures.'}</p>}
       {m.missing > 0 && !going && !m.old && <details className="more"><summary>{here ? 'Download by hand instead' : 'Files to download'}</summary>{!here && <p className="fine">ComfyUI runs on another computer, so put these files into its models folder yourself.</p>}<ul className="film-files">{m.files.map((f) => <li key={f.name}><a href={f.url} target="_blank" rel="noreferrer">{f.name}</a><span>{gigabytes(f.bytes)}, goes into models/{f.folder}</span></li>)}</ul></details>}
     </li>
   );
@@ -110,14 +110,14 @@ export function TakeGroup({ shot }: { shot: Shot }) {
   const job = useLibrary((s) => takeOfShot(s.jobs, useFilm.getState().film.id, shot.id)), still = shot.clip ? shot.brief?.still : undefined, own = shot.clip && !still && !(assetOf(shot.source)?.recipe as { task?: string } | null)?.task; if (own) return null;
   return (
     <Group title="AI video">
-      {job ? <p className="take-live" role="status"><span>{progressOf(job)}</span><Button kind="quiet" onClick={() => void api(`api/jobs/${job.id}/cancel`, { method: 'POST' }).catch(problem)}>Stop</Button></p>
+      {job ? <p className="take-live" role="status"><span>{/%$/.test(progressOf(job)) ? `Filming, ${progressOf(job)}` : progressOf(job)}</span><Button kind="quiet" onClick={() => void api(`api/jobs/${job.id}/cancel`, { method: 'POST' }).catch(problem)}>Stop</Button></p>
         : <div className="row"><Button icon="film" onClick={() => ui({ dialog: 'take' })}>{shot.clip ? 'Film it again' : 'Bring to life'}</Button>{still && <Button kind="quiet" onClick={() => putPicture(shot.id, still)}>Back to the picture</Button>}</div>}
     </Group>
   );
 }
 /** Over the small picture of a shot while its clip is being made. */
 export function TakeTag({ shot }: { shot: string }) {
-  const job = useLibrary((s) => takeOfShot(s.jobs, useFilm.getState().film.id, shot)); return job ? <span className="take-tag">{progressOf(job)}</span> : null;
+  const job = useLibrary((s) => takeOfShot(s.jobs, useFilm.getState().film.id, shot)); return job ? <span className="take-tag">{job.status === 'queued' ? 'Waiting' : progressOf(job)}</span> : null;
 }
 
 /* ---- All shots ---- */
@@ -125,7 +125,7 @@ export function TakeTag({ shot }: { shot: string }) {
 /** Above the lines of a script: films every shot that is still a picture, and shows how far it is. */
 export function FilmEveryLine() {
   const film = useFilm((s) => s.film), jobs = useLibrary((s) => s.jobs), on = useLibrary((s) => !!s.status?.local?.filmer), [sure, setSure] = useState(false), [busy, setBusy] = useState(false), live = takesOf(jobs, film.id).filter(isLive), open = film.shots.filter((s) => !s.clip).length;
-  if (live.length) { const at = live.find((j) => j.status !== 'queued'); return <p className="find-all" data-note role="status"><span>{live.length === 1 ? 'Filming the last clip' : `Filming, ${live.length} clips to go`}{at ? `, this one: ${progressOf(at)}` : ''}</span><Button kind="quiet" onClick={() => void stopTakes(film.id)}>Stop all</Button></p>; }
+  if (live.length) { const at = live.find((j) => j.status !== 'queued'); return <p className="find-all" data-note role="status"><span>{live.length === 1 ? 'One clip to go.' : `${live.length} clips to go.`} {at ? (/%$/.test(progressOf(at)) ? `Filming, ${progressOf(at)}` : progressOf(at)) : 'Waiting for the card'}</span><Button kind="quiet" onClick={() => void stopTakes(film.id)}>Stop all</Button></p>; }
   if (!on || !canFilm() || !open) return null;
   const go = () => { setBusy(true); filmAll(film, 'image').then((j) => toast(`${j.length === 1 ? 'One clip is' : `${j.length} clips are`} on the way.`), problem).finally(() => { setBusy(false); setSure(false); }); };
   return sure ? <p className="find-all" data-note><span>{open === 1 ? 'Your card films one shot.' : `Your card films ${open} shots, one after another.`} You can keep working.</span><span className="row"><Button kind="primary" disabled={busy} onClick={go}>Film them</Button><Button kind="quiet" onClick={() => setSure(false)}>Not now</Button></span></p>

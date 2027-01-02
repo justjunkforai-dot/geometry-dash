@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import path from 'node:path';
 import { RECIPES } from '../../server/film/recipes.ts';
+import { PNG } from './helpers.ts';
 
 const body = async (request: IncomingMessage) => { const parts: Buffer[] = []; for await (const part of request) parts.push(part as Buffer); return Buffer.concat(parts); };
 /** One short text message, as a server sends it. */
@@ -40,11 +41,12 @@ export async function fakeComfy(clip: Buffer, root: string) {
       if (p.looks < comfy.looks && !p.stopped) { tell(p, 'executing', { node: 'model' }); tell(p, 'progress', { node: 'first', value: 1, max: 2 }); return send(200, {}); }
       if (p.stopped) return send(200, { [p.id]: { outputs: {}, status: { status_str: 'error', completed: false, messages: [['execution_interrupted', {}]] } } });
       if (comfy.breaks) return send(200, { [p.id]: { outputs: {}, status: { status_str: 'error', completed: false, messages: [['execution_start', {}], ['execution_error', comfy.breaks]] } } });
-      return send(200, { [p.id]: { outputs: { save: { images: [{ filename: 'clip_00001_.mp4', subfolder: 'keygrip', type: 'output' }], animated: [true] } }, status: { status_str: 'success', completed: true, messages: [] } } });
+      const still = p.graph.save.class_type === 'SaveImage';
+      return send(200, { [p.id]: { outputs: { save: { images: [{ filename: still ? 'still_00001_.png' : 'clip_00001_.mp4', subfolder: 'keygrip', type: 'output' }], ...(still ? {} : { animated: [true] }) } }, status: { status_str: 'success', completed: true, messages: [] } } });
     }
     if (at === '/queue' && request.method === 'GET') return send(200, { queue_running: prompts.filter((one) => one.looks < comfy.looks).map((one) => [0, one.id]), queue_pending: [] });
     if (/^\/jobs\/.+\/cancel$/.test(at) && p) { p.stopped = true; return send(200, { cancelled: true }); }
-    if (at === '/view') return void response.writeHead(200, { 'content-type': 'video/mp4' }).end(clip);
+    if (at === '/view') { const still = url.searchParams.get('filename')!.endsWith('.png'); return void response.writeHead(200, { 'content-type': still ? 'image/png' : 'video/mp4' }).end(still ? PNG : clip); }
     send(404, { error: 'not here' });
   });
   server.on('upgrade', (request, socket) => {

@@ -1,6 +1,6 @@
 import { clipLength, filmPrompt } from '../engine/filming.ts';
 import { moveById } from '../engine/moves/catalog.ts';
-import { ASPECTS, type Film, type FilmModel, type GenerateRequest, type Job, type Shot } from '../engine/types.ts';
+import { ASPECTS, type Film, type FilmModel, type Kit, type GenerateRequest, type Job, type Shot } from '../engine/types.ts';
 import { shotAspect } from './play/frame.ts';
 import { prefs } from './state/db.ts';
 import { edit, undo, useFilm } from './state/film.ts';
@@ -17,7 +17,7 @@ export { isLive, stillOf, takeOfShot, takesOf } from './takes.ts';
  */
 export type From = 'image' | 'text';
 export const canFilm = () => !!useLibrary.getState().status?.local?.filmer;
-export const filmModels = (film = useLibrary.getState().film): FilmModel[] => film?.models.filter((m) => m.ready.length) ?? [];
+export const filmModels = (film = useLibrary.getState().film): FilmModel[] => film?.models.filter((m) => m.makes === 'video' && m.ready.length) ?? [];
 /** The one the person chose, or the first that works. */
 export const filmModel = (from?: From): FilmModel | undefined => { const all = filmModels().filter((m) => !from || m.ready.includes(from)), want = prefs.get('filmModel', ''); return all.find((m) => m.id === want) ?? all[0]; };
 
@@ -66,10 +66,16 @@ function check() {
   if (!done.length || mine.some(isLive)) return;
   toast(next === film ? 'The clip is in your library. Its shot shows something else now.' : takesOf(jobs, film.id).filter((j) => j.status === 'done').length > 1 ? 'The clips are in the film.' : 'The clip is in the film.', next === film ? {} : { action: { label: 'Undo', run: undo } });
 }
+/** The first time a video model works here, new films and channels use it. People can choose something else, and that stays. */
+function welcome() {
+  if (!canFilm() || prefs.get('filmReady', false)) return; prefs.set('filmReady', true);
+  const kit = prefs.get<Partial<Kit>>('kit', { format: 'what-if' }); if (kit.pictures !== 'mine') prefs.set('kit', { ...kit, pictures: 'film' });
+  toast('AI video works on this computer now. Films you make from here on use it.', { for: 9000 });
+}
 export function startFilming() {
-  useLibrary.subscribe((s, old) => { if (s.jobs !== old.jobs || s.mode !== old.mode) check(); if (s.status?.local?.filmer && !s.film && s.status !== old.status) void lookForFilm().catch(() => {}); });
+  useLibrary.subscribe((s, old) => { if (s.status !== old.status) welcome(); if (s.jobs !== old.jobs || s.mode !== old.mode) check(); if (s.status?.local?.filmer && !s.film && s.status !== old.status) void lookForFilm().catch(() => {}); });
   useFilm.subscribe((s, old) => { if (s.film.id !== old.film.id) check(); });
-  if (canFilm()) void lookForFilm().catch(() => {}); check();
+  if (canFilm()) void lookForFilm().catch(() => {}); welcome(); check();
 }
 
 /* ---- Whole films ---- */

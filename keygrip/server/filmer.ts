@@ -1,4 +1,4 @@
-/** AI video for free on this computer's graphics card, through ComfyUI. */
+/** AI video and pictures for free on this computer's graphics card, through ComfyUI. */
 import { randomInt, randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { openAsBlob } from 'node:fs';
@@ -11,9 +11,11 @@ import { clipOf, cropOf, RECIPES, sizeOf, type ModelFile, type Recipe } from './
 import { callLocal, sleep } from './net.ts';
 import { Problem } from './problem.ts';
 
-const LOOK = 1500, FRESH = 5000, STALE = 120_000, PATIENCE = 3 * 3600_000, ASPECTS = ['9:16', '4:5', '1:1', '4:3', '16:9'];
+/** Windows takes two seconds to say that nobody listens on a port. */
+const LOOK = 3000, FRESH = 5000, STALE = 120_000, PATIENCE = 3 * 3600_000, ASPECTS = ['9:16', '4:5', '1:1', '4:3', '16:9'];
 export const isFilmModel = (id: string) => id.startsWith('local-film/');
 const way = (task: Task) => (task === 'image-to-video' ? 'image' : 'text');
+const suits = (r: Recipe, task: Task) => (r.makes === 'picture' ? task === 'text-to-image' : task === 'text-to-video' || task === 'image-to-video');
 
 const Stats = z.object({ system: z.object({ ram_total: z.number().catch(0), comfyui_version: z.string().catch('') }).loose(), devices: z.array(z.object({ name: z.string().catch(''), type: z.string().catch(''), vram_total: z.number().catch(0) })).catch([]) });
 const Folders = z.array(z.object({ name: z.string(), folders: z.array(z.string()) }));
@@ -48,7 +50,8 @@ export function createFilmer(urls: string[]) {
     if (known && Date.now() - known.at < FRESH) return Promise.resolve(known.found);
     return (looking ??= (async () => {
       let busy = false;
-      for (const url of urls) { try { const found = await visit(url); if (found) return found; } catch (error) { busy ||= (error as Error).name === 'TimeoutError'; } }
+      const answers = await Promise.all(urls.map((url) => visit(url).catch((error: Error) => { if (error.name === 'TimeoutError' && url === known?.found?.url) busy = true; return null; }))), first = answers.find((a) => a !== null);
+      if (first) return first;
       // Loading a model of thirty gigabytes can keep it from answering. That does not mean it is gone.
       return busy && known?.found && Date.now() - known.at < STALE ? known.found : null;
     })().then((found) => { if (found !== known?.found || !found) known = { at: Date.now(), found }; return found; }).finally(() => { looking = null; }));
@@ -56,7 +59,7 @@ export function createFilmer(urls: string[]) {
   const nameIn = (found: Found, f: ModelFile) => found.files.get(f.folder)?.find((n) => last(n) === f.name) ?? null;
   const missing = (found: Found, r: Recipe, task: Task) => r.files(way(task)).filter((f) => !nameIn(found, f));
   const old = (found: Found, r: Recipe) => r.nodes.some((n) => found.unknown.has(n));
-  const able = (found: Found | null, r: Recipe, task: Task) => !!found && !old(found, r) && !missing(found, r, task).length;
+  const able = (found: Found | null, r: Recipe, task: Task) => !!found && suits(r, task) && !old(found, r) && !missing(found, r, task).length;
   const recipe = (id: string) => { const r = RECIPES.find((one) => one.id === id); if (!r) throw new Problem(404, 'Keygrip does not know this video model. Choose another one.'); return r; };
   const need = async (id: string, task: Task) => {
     const r = recipe(id), found = await find();
@@ -69,9 +72,9 @@ export function createFilmer(urls: string[]) {
 
   const refused = (said: string, r: Recipe): Problem => {
     if (/paging file|DefaultCPUAllocator|os error 1455/i.test(said)) return new Problem(503, 'The computer ran out of memory while loading the model. Close other programs, or let Windows manage the size of the page file, then try again.');
-    if (/out ?of ?memory|not enough memory|allocation on device/i.test(said)) return new Problem(503, `The graphics card ran out of memory with ${r.name}. Choose a smaller resolution or a shorter clip, and close games and other programs that use the card.`);
+    if (/out ?of ?memory|not enough memory|allocation on device/i.test(said)) return new Problem(503, `The graphics card ran out of memory with ${r.name}. Choose a smaller resolution${r.makes === 'video' ? ' or a shorter clip' : ''}, and close games and other programs that use the card.`);
     if (/safetensor|deserializing header|incomplete metadata|PytorchStreamReader/i.test(said)) return new Problem(502, `A file of ${r.name} is damaged. Delete it in the models folder of ComfyUI, then download it again in Generate.`);
-    return new Problem(502, `ComfyUI could not make this clip. It says: ${tidy(said, 240)}`);
+    return new Problem(502, `ComfyUI could not make this ${r.makes === 'video' ? 'clip' : 'picture'}. It says: ${tidy(said, 240)}`);
   };
   const send = async (url: string, route: string, body: unknown, signal: AbortSignal) => { const { status, text } = await callLocal(url + route, { body, signal }); let data: unknown = null; try { data = JSON.parse(text); } catch { /* an error page */ } return { status, data, text }; };
   const upload = async (url: string, file: string, name: string, signal: AbortSignal): Promise<string> => {
@@ -107,34 +110,33 @@ export function createFilmer(urls: string[]) {
   return {
     find, missing, able, old,
     async models(task: Task, search = ''): Promise<ModelSummary[]> {
-      if (task !== 'text-to-video' && task !== 'image-to-video') return [];
       const found = await find(), words = search.toLowerCase().split(/\s+/).filter(Boolean);
       return RECIPES.filter((r) => able(found, r, task)).map((r) => summary(r, task)).filter((m) => words.every((w) => `${m.name} ${m.id} ${m.maker}`.toLowerCase().includes(w)));
     },
     async detail(id: string): Promise<ModelDetail & DetailExtras> {
       const r = recipe(id);
       return {
-        ...summary(r, 'image-to-video'), accepts: { prompt: true, image: true, endImage: r.endImage, references: false, negative: false, seed: true }, durations: r.durations, aspects: ASPECTS, resolutions: r.resolutions, hasAudio: r.sound,
+        ...summary(r, r.makes === 'picture' ? 'text-to-image' : 'image-to-video'), accepts: { prompt: true, image: r.makes === 'video', endImage: r.endImage, references: false, negative: false, seed: true }, durations: r.durations, aspects: ASPECTS, resolutions: r.resolutions, hasAudio: r.sound,
         params: r.sound ? [{ name: 'fuller', label: 'Write my description out in detail', help: 'The model first turns a short description into a full one. Takes a little longer.', type: 'boolean', default: true }] : [],
-        defaults: { duration: '5', aspect: '9:16', resolution: r.resolution, ...(r.sound ? { audio: true } : {}) }, needs: ['prompt'], maxReferences: 0,
+        defaults: { ...(r.makes === 'video' ? { duration: '5' } : {}), aspect: '9:16', resolution: r.resolution, ...(r.sound ? { audio: true } : {}) }, needs: ['prompt'], maxReferences: 0,
       };
     },
     /** Reports a mistake now and not after minutes of work. */
     async check({ model, task, prompt, aspect, resolution, duration, image, endImage }: GenerateRequest): Promise<ModelSummary> {
-      if (task !== 'text-to-video' && task !== 'image-to-video') throw new Problem(400, 'This model makes videos.');
-      const now = image ? 'image-to-video' : 'text-to-video', { r } = await need(model, now);
-      if (!prompt.trim()) throw new Problem(400, 'Describe what happens first.');
+      if (recipe(model).makes === 'picture' ? task !== 'text-to-image' : task !== 'text-to-video' && task !== 'image-to-video') throw new Problem(400, recipe(model).makes === 'picture' ? 'This model makes pictures from words.' : 'This model makes videos.');
+      const now: Task = task === 'text-to-image' ? task : image ? 'image-to-video' : 'text-to-video', { r } = await need(model, now);
+      if (!prompt.trim()) throw new Problem(400, r.makes === 'picture' ? 'Describe the picture first.' : 'Describe what happens first.');
       if (endImage && !image) throw new Problem(400, 'A last frame needs a first frame too.');
       if (endImage && !r.endImage) throw new Problem(400, `${r.name} does not take a last frame. Remove it, or choose Wan 2.2.`);
-      if (aspect && !/^\d{1,2}:\d{1,2}$/.test(aspect)) throw new Problem(400, `This model films in ${ASPECTS.join(', ')}.`);
-      if (resolution && !r.resolutions.includes(resolution)) throw new Problem(400, `This model films in ${r.resolutions.join(', ')}.`);
-      if (duration && !r.durations.includes(duration)) throw new Problem(400, `This model makes clips of ${r.durations.join(', ')} seconds.`);
+      if (aspect && !/^\d{1,2}:\d{1,2}$/.test(aspect)) throw new Problem(400, `This model works in ${ASPECTS.join(', ')}.`);
+      if (resolution && !r.resolutions.includes(resolution)) throw new Problem(400, `This model works in ${r.resolutions.join(', ')}.`);
+      if (duration && r.makes === 'video' && !r.durations.includes(duration)) throw new Problem(400, `This model makes clips of ${r.durations.join(', ')} seconds.`);
       return summary(r, now);
     },
     seed: () => randomInt(2 ** 31),
 
     async film(request: GenerateRequest, files: { image?: string; endImage?: string; size?: { width: number; height: number } }, onProgress: (share: number, what: string) => void, signal: AbortSignal): Promise<{ body: AsyncIterable<Uint8Array>; hint: { width: number; height: number; duration: number } }> {
-      const { r, found } = await need(request.model, request.image ? 'image-to-video' : 'text-to-video'), { url } = found, id = randomUUID(), client = randomUUID(), limit = AbortSignal.any([signal, AbortSignal.timeout(PATIENCE)]);
+      const { r, found } = await need(request.model, request.task === 'text-to-image' ? request.task : request.image ? 'image-to-video' : 'text-to-video'), { url } = found, id = randomUUID(), client = randomUUID(), limit = AbortSignal.any([signal, AbortSignal.timeout(PATIENCE)]);
       let sent = false, quiet = () => {};
       try {
         const put = async (file: string | undefined) => (file ? upload(url, file, `${path.basename(file)}`, limit) : undefined), [image, endImage] = await Promise.all([put(files.image), put(files.endImage)]);
@@ -165,8 +167,8 @@ export function createFilmer(urls: string[]) {
           const failed = entry.status?.messages.find(([name]) => name === 'execution_error')?.[1];
           if (failed) throw refused(`${String(failed.exception_type ?? '')} ${String(failed.exception_message ?? '')}`.trim(), r);
           if (entry.status && entry.status.status_str !== 'success') throw new Problem(499, 'The clip was stopped in ComfyUI.');
-          const out = Object.values(entry.outputs).flatMap((o) => Object.values(o)).flatMap((v) => (Array.isArray(v) ? v : [])).flatMap((v) => { const s = Saved.safeParse(v); return s.success && /\.(mp4|webm|mov)$/i.test(s.data.filename) ? [s.data] : []; })[0];
-          if (!out) throw new Problem(502, 'ComfyUI finished without a video. Look at its own window for the reason.');
+          const out = Object.values(entry.outputs).flatMap((o) => Object.values(o)).flatMap((v) => (Array.isArray(v) ? v : [])).flatMap((v) => { const s = Saved.safeParse(v); return s.success && (r.makes === 'picture' ? /\.(png|jpe?g|webp)$/i : /\.(mp4|webm|mov)$/i).test(s.data.filename) ? [s.data] : []; })[0];
+          if (!out) throw new Problem(502, 'ComfyUI finished without a result. Look at its own window for the reason.');
           const response = await fetch(`${url}/api/view?${new URLSearchParams(out)}`, { signal: limit });
           if (!response.ok || !response.body) throw new Problem(502, 'The clip is ready in ComfyUI but could not be read.');
           sent = false;
@@ -183,7 +185,9 @@ export function createFilmer(urls: string[]) {
     again: () => { known = null; },
     /** The folder for a file, when ComfyUI runs on this very computer. */
     async folderFor(f: ModelFile): Promise<string | null> {
-      const found = await find(), list = found && ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(found.url).hostname) ? found.folders.get(f.folder) ?? [] : [];
+      const found = await find(), list = found && ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(found.url).hostname) ? [...(found.folders.get(f.folder) ?? [])] : [];
+      // Some kinds have an old and a new name for their folder. The new one is where people look.
+      list.sort((a, b) => Number(path.basename(b) === f.folder) - Number(path.basename(a) === f.folder));
       for (const folder of list) if (path.isAbsolute(folder) && !/[\\/]output[\\/]/.test(folder) && await stat(folder).then((s) => s.isDirectory(), () => false)) return folder;
       // A fresh installation has no folder yet for kinds of models it never held.
       for (const folder of list) if (path.isAbsolute(folder) && path.basename(folder) === f.folder && await stat(path.dirname(folder)).then((s) => s.isDirectory(), () => false)) return folder;

@@ -235,14 +235,14 @@ export function createJobs({ db, store, catalogue, fal, keys, events, config, pa
   const paint = async (e: Entry, signal: AbortSignal) => {
     for (const [index, run] of e.runs.entries()) {
       if (run.state === 'done') continue;
-      const request = runRequest(e, index), film = isFilmModel(request.model), many = e.runs.length > 1, which = many ? `${film ? 'Clip' : 'Picture'} ${index + 1} of ${e.runs.length}` : film ? 'Filming' : 'Painting';
+      const request = runRequest(e, index), comfy = isFilmModel(request.model), film = comfy && request.task !== 'text-to-image', many = e.runs.length > 1, which = many ? `${film ? 'Clip' : 'Picture'} ${index + 1} of ${e.runs.length}` : film ? 'Filming' : 'Painting';
       Object.assign(run, { state: 'running' });
       e.log = which;
       summarise(e);
       try {
         const about = { name: titleFor(e.request, e.modelName, index + 1), origin: 'generated' as const, recipe: { ...request, count: 1 } };
         let asset: Asset;
-        if (film) {
+        if (comfy) {
           const need = (id?: string) => { const file = id && store.fileOf(id); if (id && !file) throw new Problem(400, 'A picture used by this request was deleted. Choose it again.'); return file || undefined; };
           const words: Record<string, string> = { loading: 'getting the model ready', describing: 'writing out the description', finishing: 'finishing' };
           const clip = await filmer.film(request, { image: need(request.image), endImage: need(request.endImage), size: request.image ? store.get(request.image) ?? undefined : undefined }, (share, what) => { e.log = `${which}: ${words[what] ?? `${Math.round(share * 100)}%`}`; save(e); }, signal);

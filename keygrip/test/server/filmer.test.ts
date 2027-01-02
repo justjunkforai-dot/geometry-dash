@@ -21,13 +21,13 @@ describe('the shape of a clip', () => {
     expect(sizeOf('9:16', '480p', 16)).toEqual({ width: 480, height: 848 }); expect(sizeOf('9:16', '480p', 64)).toEqual({ width: 512, height: 896 }); expect(sizeOf('9:16', '720p', 64)).toEqual({ width: 704, height: 1280 }); expect(sizeOf('16:9', '1080p', 64)).toEqual({ width: 1920, height: 1088 });
     for (const r of RECIPES) for (const aspect of ['9:16', '4:5', '1:1', '16:9']) for (const resolution of r.resolutions) { const s = sizeOf(aspect, resolution, r.grid); expect(s.width % r.grid + s.height % r.grid).toBe(0); const [w, h] = aspect.split(':').map(Number); expect(Math.abs(s.width / s.height / (w / h) - 1)).toBeLessThan(0.05); }
   });
-  it('has the number of frames that each model needs', () => { for (const r of RECIPES) for (const duration of r.durations) { const c = clipOf(r, { ...words, duration } as GenerateRequest, 'x', 1, {}); expect((c.frames - 1) % (r.sound ? 8 : 4)).toBe(0); expect(Math.abs(c.frames / c.fps - Number(duration))).toBeLessThan(0.2); } });
+  it('has the number of frames that each model needs', () => { for (const r of RECIPES.filter((x) => x.makes === 'video')) for (const duration of r.durations) { const c = clipOf(r, { ...words, duration } as GenerateRequest, 'x', 1, {}); expect((c.frames - 1) % (r.sound ? 8 : 4)).toBe(0); expect(Math.abs(c.frames / c.fps - Number(duration))).toBeLessThan(0.2); } });
   it('is cut out of a picture around what matters', () => {
     expect(cropOf({ width: 1600, height: 900 }, { x: 0.9, y: 0.5 }, '9:16')).toEqual({ x: 1094, y: 0, width: 506, height: 900 }); expect(cropOf({ width: 1600, height: 900 }, { x: 0, y: 0 }, '9:16')).toMatchObject({ x: 0 }); expect(cropOf({ width: 900, height: 1600 }, { x: 0.5, y: 0.5 }, '9:16')).toEqual({ x: 0, y: 0, width: 900, height: 1600 });
     expect(cropOf({ width: 3, height: 2 }, { x: 0.5, y: 0.5 }, '9:16')).toBeUndefined();
   });
   it('points every connection at a part that exists', () => {
-    for (const r of RECIPES) for (const image of [undefined, 'keygrip/a.png']) for (const sound of ['on', 'off']) for (const fuller of [true, false]) {
+    for (const r of RECIPES) for (const image of r.makes === 'video' ? [undefined, 'keygrip/a.png'] : [undefined]) for (const sound of ['on', 'off']) for (const fuller of [true, false]) {
       const c = { ...clipOf(r, { ...words, audio: sound === 'on' } as GenerateRequest, 'keygrip/x', 7, { image }), fuller, crop: image ? { x: 0, y: 0, width: 90, height: 160 } : undefined }, g = r.graph(c, (f) => f.name);
       for (const [name, node] of Object.entries(g)) for (const [input, v] of Object.entries(node.inputs)) if (Array.isArray(v)) expect(g[String(v[0])], `${r.name} ${name}.${input}`).toBeDefined();
       expect(Object.values(g).filter((n) => n.class_type === 'LoadImage').length).toBe(image ? 1 : 0);
@@ -39,8 +39,8 @@ describe('the shape of a clip', () => {
 describe('ComfyUI on this computer', () => {
   it('is described with its card, its memory and what it can do', async () => {
     const film = await (await server.call('/api/film')).json() as FilmStatus; expect(film).toMatchObject({ running: true, version: '0.50.0', card: 'NVIDIA GeForce RTX 5070 Ti', vram: 16 * 1024 ** 3, here: true }); expect(film.free).toBeGreaterThan(0);
-    for (const m of film.models) expect(m).toMatchObject({ missing: 0, ready: ['image', 'text'], files: [], old: false, download: null });
-    expect((await (await server.call('/api/status')).json() as ServerStatus).local.filmer).toBe('local-film/ltx-2.3');
+    for (const m of film.models) expect(m).toMatchObject({ missing: 0, ready: m.makes === 'picture' ? ['text'] : ['image', 'text'], files: [], old: false, download: null });
+    expect((await (await server.call('/api/status')).json() as ServerStatus).local).toEqual({ writer: null, painter: 'Z-Image Turbo', filmer: 'local-film/ltx-2.3' });
     const { models } = await (await server.call('/api/models?task=image-to-video')).json() as { models: { id: string }[] }; expect(models.map((m) => m.id)).toEqual(['local-film/ltx-2.3', 'local-film/wan-2.2']);
     expect(await (await server.call('/api/models/detail?id=local-film/wan-2.2')).json()).toMatchObject({ accepts: { image: true, endImage: true }, hasAudio: false, durations: ['3', '5'] });
   });
@@ -49,9 +49,22 @@ describe('ComfyUI on this computer', () => {
     const [status, { error }] = await ask(words); expect(status).toBe(409); expect(error).toContain('not complete');
   });
   it('says so when it is too old, or not there at all', async () => {
-    comfy.unknown.add('FrameInterpolate'); expect((await (await server.call('/api/film')).json() as FilmStatus).models.map((m) => m.old)).toEqual([false, true]); expect((await ask(words))[1].error).toContain('too old');
+    comfy.unknown.add('FrameInterpolate'); expect((await (await server.call('/api/film')).json() as FilmStatus).models.map((m) => m.old)).toEqual([false, true, false]); expect((await ask(words))[1].error).toContain('too old');
     const alone = await start(); try { expect(await (await alone.call('/api/film')).json()).toMatchObject({ running: false, here: false }); const r = await alone.json('POST', '/api/generate', words); expect(r.status).toBe(409); expect((await r.json() as { error: string }).error).toContain('not running'); } finally { await alone.stop(); }
   });
+});
+
+describe('a picture made on this computer', () => {
+  const still = { model: 'local-film/z-image-turbo', task: 'text-to-image', prompt: 'A lighthouse at dusk' };
+  it('needs no key and lands in the library', async () => {
+    const job = await run({ ...still, aspect: '9:16', seed: 3 }); expect(job).toMatchObject({ status: 'done', modelName: 'Z-Image Turbo' }); expect(job.assets[0]).toMatchObject({ kind: 'image', width: 3, height: 2, recipe: { task: 'text-to-image' } });
+    const g = comfy.prompts[0].graph; expect(g.start.inputs).toMatchObject({ width: 768, height: 1360 }); expect(g.first.inputs).toMatchObject({ seed: 3, steps: 8, cfg: 1 });
+  });
+  it('is offered for pictures only', async () => {
+    const list = async (task: string) => (await (await server.call(`/api/models?task=${task}`)).json() as { models: { id: string }[] }).models.map((m) => m.id); expect(await list('text-to-image')).toEqual([still.model]); expect(await list('text-to-video')).not.toContain(still.model); expect(await (await server.call(`/api/models/detail?id=${still.model}`)).json()).toMatchObject({ task: 'text-to-image', accepts: { image: false }, durations: [] });
+    expect((await ask({ ...still, task: 'text-to-video' }))[1].error).toContain('makes pictures'); expect((await ask({ ...still, model: 'local-film/wan-2.2' }))[1].error).toContain('makes videos');
+  });
+  it('speaks of a picture when something goes wrong', async () => { comfy.breaks = { exception_type: 'ValueError', exception_message: 'x' }; expect((await run(still)).error).toContain('could not make this picture'); });
 });
 
 describe.skipIf(!hasFfmpeg)('a clip made on this computer', () => {

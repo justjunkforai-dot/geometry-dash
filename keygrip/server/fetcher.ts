@@ -67,7 +67,11 @@ export function createFetcher({ filmer, events, source, wait = 2000 }: FetcherDe
       }
       state.checking = true; state.speed = null; await tell(true);
       const right = await sumOf(part, signal) === f.sha256; state.checking = false;
-      if (right) { await rename(part, end); filmer.again(); return; }
+      if (right) {
+        // A virus scanner may still be reading the file it just saw arrive.
+        for (let i = 0; ; i++) { try { await rename(part, end); break; } catch (error) { if (i > 30 || !['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error; await sleep(1000, signal); } }
+        filmer.again(); return;
+      }
       await rm(part, { force: true }); state.done -= f.bytes;
     }
     throw new Problem(502, `${f.name} arrived damaged twice. Try again later.`);
@@ -80,8 +84,8 @@ export function createFetcher({ filmer, events, source, wait = 2000 }: FetcherDe
       models: RECIPES.map((r) => {
         const part = (task: 'image-to-video' | 'text-to-video') => (found ? filmer.missing(found, r, task) : r.files(task === 'image-to-video' ? 'image' : 'text')), lacks = [...new Map([...part('image-to-video'), ...part('text-to-video')].map((f) => [f.name, f])).values()];
         return {
-          id: r.id, name: r.name, about: r.about, licence: r.licence, sound: r.sound, durations: r.durations, resolutions: r.resolutions, resolution: r.resolution, bytes: filesOf(r).reduce((a, f) => a + f.bytes, 0), missing: lacks.reduce((a, f) => a + f.bytes, 0), old: !!found && filmer.old(found, r),
-          ready: [...(filmer.able(found, r, 'image-to-video') ? ['image' as const] : []), ...(filmer.able(found, r, 'text-to-video') ? ['text' as const] : [])],
+          id: r.id, name: r.name, about: r.about, licence: r.licence, sound: r.sound, makes: r.makes, durations: r.durations, resolutions: r.resolutions, resolution: r.resolution, bytes: filesOf(r).reduce((a, f) => a + f.bytes, 0), missing: lacks.reduce((a, f) => a + f.bytes, 0), old: !!found && filmer.old(found, r),
+          ready: [...(filmer.able(found, r, 'image-to-video') ? ['image' as const] : []), ...(filmer.able(found, r, r.makes === 'picture' ? 'text-to-image' : 'text-to-video') ? ['text' as const] : [])],
           files: lacks.map((f) => ({ name: f.name, folder: f.folder, bytes: f.bytes, url: `${own}/${f.repo}/resolve/${f.commit}/${f.path}` })), download: active.get(r.id)?.state ?? failed.get(r.id) ?? null,
         };
       }),

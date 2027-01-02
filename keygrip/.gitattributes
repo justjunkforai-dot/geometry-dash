@@ -1,0 +1,2 @@
+# Windows needs its own line ends in this file, so git must not touch them.
+*.bat -text

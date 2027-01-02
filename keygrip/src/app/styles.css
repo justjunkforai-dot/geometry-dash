@@ -231,4 +231,6 @@ button.slider-value { text-decoration: underline; text-decoration-color: var(--n
 .take-tag { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 2px 4px; background: rgb(20 20 20 / .78); color: var(--white); font-size: 11px; line-height: 1.3; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
 .results > .filmer, .results > .empty { grid-column: 1 / -1; } .filmer { padding: 0 18px 18px; background: #333; border-radius: 3px; } .filmer:not([open]) { padding-bottom: 0; } .filmer summary { min-height: 52px; display: flex; align-items: center; cursor: pointer; font-weight: 620; font-stretch: 112%; }
 .empty .setup { text-align: left; }
+.clip .take-tag { bottom: 24px; }
+@media (max-width: 779px) { .clip .take-tag { bottom: 20px; } }
 @media (max-width: 720px) { .take { grid-template-columns: minmax(0, 1fr); } .take-view { position: static; } .take-view .thumb { max-height: 26vh; aspect-ratio: 4 / 3; } .happenings button { min-height: 44px; } .film-model { align-items: start; flex-direction: column; gap: 10px; } }

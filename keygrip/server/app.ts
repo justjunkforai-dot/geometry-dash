@@ -146,10 +146,15 @@ export function createApp({ config, env = process.env, tools: given, claudeUrl }
 
   /* ---- Open to everyone ---- */
 
+  /** Looking for ComfyUI can take seconds, and the page waits for this answer. What turns up later is told as an event. */
+  const inTime = async <T>(work: Promise<T[]>): Promise<T[]> => {
+    const first = await Promise.race([work, sleep(700).then(() => null)]); if (first) return first;
+    void work.then(async (late) => { if (late.length) events.send('film', await fetcher.status()); }).catch(() => {}); return [];
+  };
   app.get('/api/status', async (c) => {
     const open = auth.open(c), has = (provider: Provider) => open && keys.get(provider) !== null;
-    const [writing, painting, filming] = open ? await Promise.all([local.find(), painter.name(), filmer.models('image-to-video')]) : [null, null, []];
-    return c.json({ local: { writer: writing && !writing.missing ? writing.name : null, painter: painting, filmer: filming[0]?.id ?? null }, version: config.version, fal: has('fal'), claude: has('claude'), elevenlabs: has('elevenlabs'), pexels: has('pexels'), locked: !open } satisfies ServerStatus);
+    const [writing, painting, filming, drawing] = open ? await Promise.all([local.find(), painter.name(), inTime(filmer.models('image-to-video')), inTime(filmer.models('text-to-image'))]) : [null, null, [], []];
+    return c.json({ local: { writer: writing && !writing.missing ? writing.name : null, painter: painting ?? drawing[0]?.name ?? null, filmer: filming[0]?.id ?? null }, version: config.version, fal: has('fal'), claude: has('claude'), elevenlabs: has('elevenlabs'), pexels: has('pexels'), locked: !open } satisfies ServerStatus);
   });
   app.post('/api/login', async (c) => {
     auth.login(c, (await bodyOf(c, Login)).password);
@@ -219,7 +224,7 @@ export function createApp({ config, env = process.env, tools: given, claudeUrl }
   /* ---- Models and generation ---- */
 
   app.get('/api/models', async (c) => {
-    const { task, q } = queryOf(c, ListModels), own = !task || task === 'text-to-image' ? await painter.models(q) : await filmer.models(task, q);
+    const { task, q } = queryOf(c, ListModels), own = [...(!task || task === 'text-to-image' ? await painter.models(q) : []), ...(task ? await filmer.models(task, q) : [])];
     const { models, featured } = await catalogue.list(task, q).catch((error) => { if (own.length) return { models: [], featured: 0 }; throw error; });
     // What is free comes first. A folder with fifty models must not hide everything else, though.
     const top = own.slice(0, 3), rest = own.slice(3);

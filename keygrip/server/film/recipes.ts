@@ -10,7 +10,7 @@ export type Graph = Record<string, { class_type: string; inputs: Record<string, 
 export interface Crop { x: number; y: number; width: number; height: number }
 export interface Clip { width: number; height: number; frames: number; fps: number; seed: number; prompt: string; sound: boolean; /** Lets the model's own reader write the description out in detail first. */ fuller?: boolean; /** As ComfyUI calls the uploaded pictures. */ image?: string; endImage?: string; /** The part of the picture to use. */ crop?: Crop; /** Where the file goes. */ prefix: string }
 export interface Recipe {
-  id: string; name: string; about: string; licence: string; sound: boolean; endImage: boolean;
+  id: string; name: string; about: string; licence: string; sound: boolean; endImage: boolean; makes: 'video' | 'picture';
   /** Nodes that older versions of ComfyUI do not have. */
   nodes: string[];
   durations: string[]; resolutions: string[]; resolution: string;
@@ -46,6 +46,14 @@ const W = {
     quickHigh: wan('loras', 'wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise', 1_226_977_424, '698321cb86bd30c4af06c9b84e656a1048c8cb54e06d50694536fb5de37fde41'), quickLow: wan('loras', 'wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise', 1_226_977_424, 'ec95216e614b3c132c11bfb387b11feedf62163150ccc9068bca8a189771e75a'),
   },
 };
+
+const Z = (() => {
+  const z = (folder: string, name: string, bytes: number, sha256: string) => file(folder, 'Comfy-Org/Z-Image-Turbo', '6fc90a3b1b653e935a0d175e260736de25b84df5', `split_files/${folder}/${name}.safetensors`, bytes, sha256);
+  return {
+    model: z('diffusion_models', 'z_image_turbo_bf16', 12_309_866_400, '2407613050b809ffdff18a4ac99af83ea6b95443ecebdf80e064a79c825574a6'),
+    text: z('text_encoders', 'qwen_3_4b_fp8_mixed', 5_631_994_051, '72450b19758172c5a7273cf7de729d1c17e7f434a104a00167624cba94f68f15'), vae: z('vae', 'ae', 335_304_388, 'afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38'),
+  };
+})();
 
 const save = (prefix: string, video: Link): Graph => ({ save: { class_type: 'SaveVideo', inputs: { video, filename_prefix: prefix, format: 'auto', 'format.codec': 'auto', codec: 'auto' } } });
 const picture = (id: string, name: string, width: number, height: number, crop?: Crop): Graph => ({
@@ -129,20 +137,39 @@ function wanGraph(c: Clip, name: (f: ModelFile) => string): Graph {
   };
 }
 
+/** A still picture in eight steps. */
+const zGraph = (c: Clip, name: (f: ModelFile) => string): Graph => ({
+  high: { class_type: 'UNETLoader', inputs: { unet_name: name(Z.model), weight_dtype: 'default' } },
+  model: { class_type: 'ModelSamplingAuraFlow', inputs: { model: ['high', 0], shift: 3 } },
+  reader: { class_type: 'CLIPLoader', inputs: { clip_name: name(Z.text), type: 'lumina2', device: 'default' } },
+  eyes: { class_type: 'VAELoader', inputs: { vae_name: name(Z.vae) } },
+  words: { class_type: 'CLIPTextEncode', inputs: { text: c.prompt, clip: ['reader', 0] } },
+  nothing: { class_type: 'ConditioningZeroOut', inputs: { conditioning: ['words', 0] } },
+  start: { class_type: 'EmptySD3LatentImage', inputs: { width: c.width, height: c.height, batch_size: 1 } },
+  first: { class_type: 'KSampler', inputs: { model: ['model', 0], positive: ['words', 0], negative: ['nothing', 0], latent_image: ['start', 0], seed: c.seed, steps: 8, cfg: 1, sampler_name: 'res_multistep', scheduler: 'simple', denoise: 1 } },
+  images: { class_type: 'VAEDecode', inputs: { samples: ['first', 0], vae: ['eyes', 0] } },
+  save: { class_type: 'SaveImage', inputs: { images: ['images', 0], filename_prefix: c.prefix } },
+});
+
 export const RECIPES: Recipe[] = [
   {
-    id: 'local-film/ltx-2.3', name: 'LTX-2.3', about: 'Video with its own sound, sharp and good at vertical.', licence: 'Free to use and to earn with, up to 10 million dollars of revenue a year', sound: true, endImage: false,
+    id: 'local-film/ltx-2.3', name: 'LTX-2.3', about: 'Video with its own sound, sharp and good at vertical.', licence: 'Free to use and to earn with, up to 10 million dollars of revenue a year', sound: true, endImage: false, makes: 'video',
     nodes: ['LTXAVTextEncoderLoader', 'LTXVLatentUpsampler', 'LatentUpscaleModelLoader'], durations: ['3', '5', '8', '10'], resolutions: ['480p', '720p', '1080p'], resolution: '720p', grid: 64, fps: 25, frames: (s) => Math.round((s * 25) / 8) * 8 + 1,
     files: () => [LTX.model, LTX.quick, LTX.larger, LTX.text], steps: { first: 8, second: 3 }, graph: ltxGraph,
   },
   {
-    id: 'local-film/wan-2.2', name: 'Wan 2.2', about: 'Strong movement: people, animals, action. No sound.', licence: 'Apache 2.0, free for everything', sound: false, endImage: true,
+    id: 'local-film/wan-2.2', name: 'Wan 2.2', about: 'Strong movement: people, animals, action. No sound.', licence: 'Apache 2.0, free for everything', sound: false, endImage: true, makes: 'video',
     nodes: ['WanImageToVideo', 'WanFirstLastFrameToVideo', 'FrameInterpolate'], durations: ['3', '5'], resolutions: ['480p', '720p'], resolution: '480p', grid: 16, fps: 16, frames: (s) => s * 16 + 1,
     files: (task) => { const own = task === 'image' ? W.image : W.words; return [own.high, own.low, own.quickHigh, own.quickLow, W.text, W.vae, W.between]; }, steps: { first: 2, second: 2 }, graph: wanGraph,
   },
+  {
+    id: 'local-film/z-image-turbo', name: 'Z-Image Turbo', about: 'Paints pictures from words, in seconds. Also the first frame of a clip, so that it looks the way you wrote it.', licence: 'Apache 2.0, free for everything', sound: false, endImage: false, makes: 'picture',
+    nodes: ['ModelSamplingAuraFlow'], durations: [], resolutions: ['1K', '1.5K'], resolution: '1K', grid: 16, fps: 1, frames: () => 1, files: () => [Z.model, Z.text, Z.vae], steps: { first: 8 }, graph: zGraph,
+  },
 ];
 
-const SHORT: Record<string, number> = { '480p': 480, '720p': 720, '1080p': 1080 };
+/** The short side at 16:9. Pictures are named after the side of a square with as many pixels. */
+const SHORT: Record<string, number> = { '480p': 480, '720p': 720, '1080p': 1080, '1K': 768, '1.5K': 1152 };
 /** The wanted shape with about as many pixels as 16:9 has at this resolution, in steps the model can work with. Of the sizes around it, the one that keeps the shape best. */
 export function sizeOf(aspect: string, resolution: string, grid: number): { width: number; height: number } {
   const [w, h] = aspect.split(':').map(Number), ratio = w > 0 && h > 0 ? w / h : 9 / 16, side = SHORT[resolution] ?? 720, area = (side * side * 16) / 9, near = (v: number) => [Math.floor(v / grid), Math.ceil(v / grid)].map((n) => Math.max(grid * 4, n * grid)), off = (a: number, b: number) => Math.abs(Math.log(a / b));
