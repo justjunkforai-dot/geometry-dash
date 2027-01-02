@@ -23,6 +23,16 @@ export function automate(gain: AudioParam, points: [number, number][], now: numb
   for (const [t, v] of points) if (t > now) gain.linearRampToValueAtTime(v, when + t - now);
 }
 
+/** Turns the room down between words, for recordings made at a kitchen table. Nothing is touched where the room is as loud as the voice. */
+export function hushed(pcm: Float32Array<ArrayBuffer>, rate: number): Float32Array<ArrayBuffer> {
+  const hop = Math.round(rate * 0.01), n = Math.ceil(pcm.length / hop), db = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let s = 0, k = 0; for (let j = i * hop; j < Math.min(pcm.length, (i + 1) * hop); j++, k++) s += pcm[j] ** 2; db[i] = 10 * Math.log10(s / Math.max(1, k) + 1e-10); }
+  const sorted = Float32Array.from(db).sort(), floor = sorted[Math.floor(n * 0.1)], voice = sorted[Math.floor(n * 0.85)]; if (voice - floor < 14) return pcm;
+  const line = floor + Math.min(10, (voice - floor) * 0.35), want = Float32Array.from(db, (_, i) => { for (let k = Math.max(0, i - 8); k <= Math.min(n - 1, i + 4); k++) if (db[k] > line) return 1; return 0.14; }), out = new Float32Array(pcm.length); let g = want[0];
+  for (let i = 0; i < pcm.length; i++) { const w = want[Math.floor(i / hop)]; g += (w - g) * (w > g ? 1 / (rate * 0.004) : 1 / (rate * 0.05)); out[i] = pcm[i] * g; }
+  return out;
+}
+
 /** A voice as it comes from the model is clean but thin and uneven. This is the strip a studio would put it through. */
 export async function polish(mono: Float32Array<ArrayBuffer>, rate: number): Promise<AudioBuffer> {
   const RATE = 48000, ctx = new OfflineAudioContext(1, Math.max(1, Math.ceil((mono.length / rate) * RATE)), RATE), src = ctx.createBufferSource(), raw = ctx.createBuffer(1, Math.max(1, mono.length), rate);

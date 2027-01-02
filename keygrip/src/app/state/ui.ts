@@ -3,7 +3,7 @@ import { prefs } from './db.ts';
 
 export type View = 'studio' | 'channels' | 'generate' | 'library';
 export type Panel = 'script' | 'pictures' | 'moves' | 'effects' | 'looks' | 'text' | 'sound' | 'adjust';
-export type Dialog = 'export' | 'director' | 'setup' | 'keys' | 'films' | 'picture' | 'post' | null;
+export type Dialog = 'export' | 'director' | 'setup' | 'keys' | 'films' | 'picture' | 'post' | 'record' | null;
 export interface Toast { id: number; text: string; kind: 'note' | 'problem'; action?: { label: string; run: () => void } }
 
 interface Ui {
@@ -19,10 +19,12 @@ interface Ui {
   aiming: boolean;
   /** Part of the Script panel that is open. */
   script: 'lines' | 'voice' | 'captions' | 'energy';
+  /** The one line that is being recorded again, or null for the whole script. */
+  reading: string | null;
   /** Shows which parts of a tall video the apps cover with their own buttons. */
   safe: boolean;
 }
-export const useUi = create<Ui>(() => ({ view: 'studio', panel: 'moves', dialog: null, join: null, sound: prefs.get('sound', false), loop: 'shot', toasts: [], title: null, aiming: false, script: 'lines', safe: false }));
+export const useUi = create<Ui>(() => ({ view: 'studio', panel: 'moves', dialog: null, join: null, sound: prefs.get('sound', false), loop: 'shot', toasts: [], title: null, aiming: false, script: 'lines', reading: null, safe: false }));
 export const ui = (patch: Partial<Ui>) => useUi.setState(patch);
 
 let n = 0;

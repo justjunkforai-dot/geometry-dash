@@ -26,7 +26,7 @@ Without the server, `VITE_STATIC=1 npm run build` makes a plain website in `dist
 | Step | Free way | If you want more |
 | --- | --- | --- |
 | Script | Any chat by copy and paste, the small model inside Chrome, or a model in Ollama or LM Studio on your computer | Claude with an API key |
-| Voice | Kokoro, 12 voices, on your computer | ElevenLabs with an API key |
+| Voice | Kokoro, 12 voices, or your own reading of the script, all on your computer | ElevenLabs with an API key |
 | Pictures | Openverse, Wikimedia Commons, NASA, your own, or Pexels with a free key | fal.ai with an API key |
 | Generated pictures | A local Automatic1111 or a program that speaks the same API | fal.ai with an API key |
 | Camera, effects, captions, music, export | Built in | |

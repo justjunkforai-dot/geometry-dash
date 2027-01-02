@@ -5,7 +5,7 @@ import { cardTitle } from '../../engine/cards.ts';
 import { cardFor, SPOKEN_MOVES, stress } from '../../engine/story.ts';
 import type { Captions, Edit, Film, Narration, Overlay, Shot, Title } from '../../engine/types.ts';
 import { filmAspect } from '../play/frame.ts';
-import { NARRATION, timingFor, voiceOf } from '../play/voice.ts';
+import { isOwn, NARRATION, timingFor, voiceOf } from '../play/voice.ts';
 import { prefs } from './db.ts';
 import { edit, patchShot, select, UNAIMED, useFilm, withMove } from './film.ts';
 import { ui } from './ui.ts';
@@ -15,7 +15,7 @@ export function voiced(f: Film): Film {
   if (f.narration && f.captions) return f;
   return { ...f, narration: f.narration ?? prefs.get<Narration>('narration', NARRATION), captions: f.captions ?? { ...prefs.get<Captions>('captions', CAPTIONS), y: restingHeight(filmAspect(f)) } };
 }
-export const setNarration = (p: Partial<Narration>, tag = '') => edit((f) => { const narration = { ...voiceOf(f), ...p }; prefs.set('narration', narration); return { ...f, narration }; }, tag && `narration.${tag}`);
+export const setNarration = (p: Partial<Narration>, tag = '') => edit((f) => { const narration = { ...voiceOf(f), ...p }; if (!isOwn(narration)) prefs.set('narration', narration); return { ...f, narration }; }, tag && `narration.${tag}`);
 export const setCaptions = (p: Partial<Captions>, tag = '') => edit((f) => { const captions = { ...CAPTIONS, y: restingHeight(filmAspect(f)), ...f.captions, ...p }; prefs.set('captions', captions); return { ...f, captions }; }, tag && `captions.${tag}`);
 export const setEdit = (p: Partial<Edit>) => edit((f) => ({ ...f, edit: { punch: 0, hits: 0, ...f.edit, ...p } }), `edit.${Object.keys(p)[0]}`);
 export const setOverlay = (p: Partial<Overlay>) => edit((f) => ({ ...f, overlay: { handle: '', bar: false, ...f.overlay, ...p } }), `overlay.${Object.keys(p)[0]}`);

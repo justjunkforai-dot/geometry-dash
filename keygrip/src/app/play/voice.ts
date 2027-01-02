@@ -17,6 +17,9 @@ export const NARRATION: Narration = { voice: `local:${VOICES[0].id}`, speed: 1, 
 export const SILENT = 'none';
 export const voiceOf = (f: Film): Narration => f.narration ?? NARRATION;
 const keyOf = (n: Narration, text: string) => `${n.voice}|${n.speed.toFixed(2)}|${text}`;
+export const isOwn = (n: Narration) => n.voice.startsWith('own:');
+/** A line the person has not read yet. That is nothing to worry about, so it is not reported as a problem. */
+class Unread extends Error { constructor(text: string) { super(`"${text.length > 60 ? `${text.slice(0, 58)}…` : text}" is not in your recording yet. Record it, or choose another voice.`); } }
 const isTake = (s: State | undefined): s is Take => typeof s === 'object';
 
 const guesses = new Map<string, Timing>();
@@ -41,12 +44,13 @@ export const settled = (film: Film) => settleLengths(film, timingFor(film), room
 
 /* ---- Making takes ---- */
 
-type Kept = { pcm: Int16Array<ArrayBuffer>; rate: number; words: SpokenWord[] };
+export type Kept = { pcm: Int16Array<ArrayBuffer>; rate: number; words: SpokenWord[] };
 const digest = async (s: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 16).map((b) => b.toString(16).padStart(2, '0')).join('');
 async function make(n: Narration, text: string): Promise<Take> {
   const id = crypto.subtle ? `voice:${await digest(keyOf(n, text))}` : '', [where, name] = n.voice.split(':');
   let kept = id ? await db.get<Kept>('files', id).catch(() => undefined) : undefined;
   if (!kept && where === 'local') { const ready = await spokenBefore(n.voice, n.speed, text); if (ready) kept = ready; }
+  if (!kept && where === 'own') throw new Unread(text);
   if (!kept) {
     if (where === 'local') {
       const { speak } = await import('../../engine/voice/client.ts');
@@ -60,9 +64,18 @@ async function make(n: Narration, text: string): Promise<Take> {
     }
     if (id) void db.put('files', id, kept).catch(() => {});
   }
+  return finished(kept);
+}
+async function finished(kept: Kept): Promise<Take> {
   const mono = new Float32Array(kept.pcm.length); for (let i = 0; i < mono.length; i++) mono[i] = kept.pcm[i] / 32768;
   const buffer = await polish(mono, kept.rate), last = kept.words[kept.words.length - 1];
   return { buffer, words: kept.words, duration: Math.max(last?.end ?? 0, buffer.duration - 0.05) };
+}
+
+/** Puts a line somebody read themselves where a spoken one would be. */
+export async function keepTake(n: Narration, text: string, kept: Kept) {
+  const key = keyOf(n, text), t = await finished(kept); if (crypto.subtle) await db.put('files', `voice:${await digest(key)}`, kept);
+  useVoice.setState((s) => ({ takes: trimmed({ ...s.takes, [key]: t }, key), error: null }));
 }
 
 const running = new Map<string, Promise<Take>>();
@@ -73,7 +86,7 @@ function take(n: Narration, text: string): Promise<Take> {
   if (!p) {
     useVoice.setState((s) => ({ takes: { ...s.takes, [key]: 'working' } }));
     p = make(n, text); running.set(key, p);
-    p.then((t) => useVoice.setState((s) => ({ takes: trimmed({ ...s.takes, [key]: t }, key), error: null })), (e: unknown) => useVoice.setState((s) => ({ takes: { ...s.takes, [key]: 'failed' }, download: null, error: e instanceof Error ? e.message : 'The voice did not work.' }))).finally(() => running.delete(key));
+    p.then((t) => useVoice.setState((s) => ({ takes: trimmed({ ...s.takes, [key]: t }, key), error: null })), (e: unknown) => useVoice.setState((s) => ({ takes: { ...s.takes, [key]: 'failed' }, download: null, error: e instanceof Unread ? null : e instanceof Error ? e.message : 'The voice did not work.' }))).finally(() => running.delete(key));
   }
   return p;
 }

@@ -9,7 +9,7 @@ import { drawCaptions } from '../play/captions.ts';
 import { filmAspect } from '../play/frame.ts';
 import { wake } from '../play/sound.ts';
 import { seek, setSound } from '../play/player.ts';
-import { retryVoice, sayOnce, SILENT, stateOf, timingFor, useVoice, voiceOf } from '../play/voice.ts';
+import { isOwn, retryVoice, sayOnce, SILENT, stateOf, timingFor, useVoice, voiceOf } from '../play/voice.ts';
 import { blankShot, removeShot, select, undo, useFilm, useShot } from '../state/film.ts';
 import { api, assetOf, useLibrary } from '../state/library.ts';
 import { sampleUrl } from '../state/samples.ts';
@@ -19,6 +19,7 @@ import { problem, toast, ui, useUi } from '../state/ui.ts';
 import { lookFor } from '../story.ts';
 import { Button, Empty, seconds, Slider, Toggle } from './controls.tsx';
 import { EnergyFields } from './Formats.tsx';
+import { OwnVoice } from './OwnVoice.tsx';
 import { Thumb } from './Pictures.tsx';
 
 export function ScriptPanel() {
@@ -89,7 +90,7 @@ function Paste() {
 
 const STATE = { none: '', ready: '', working: 'Speaking', waiting: 'Waiting', failed: 'Not spoken' };
 function Line({ shot, index, on, state, last }: { shot: Shot; index: number; on: boolean; state: ReturnType<typeof stateOf>; last: boolean }) {
-  const box = useRef<HTMLTextAreaElement>(null), [draft, setDraft] = useState<string | null>(null), text = draft ?? shot.line ?? '';
+  const box = useRef<HTMLTextAreaElement>(null), [draft, setDraft] = useState<string | null>(null), text = draft ?? shot.line ?? '', own = useFilm((s) => isOwn(voiceOf(s.film)));
   useLayoutEffect(() => { const el = box.current!; el.style.height = '0'; el.style.height = `${el.scrollHeight}px`; }, [text]);
   useEffect(() => { if (wanted?.id === shot.id) { const el = box.current!; el.focus(); el.setSelectionRange(wanted.at, wanted.at); wanted = null; } });
   useEffect(() => { if (on) box.current?.closest('li')?.scrollIntoView({ block: 'nearest' }); }, [on]);
@@ -110,7 +111,7 @@ function Line({ shot, index, on, state, last }: { shot: Shot; index: number; on:
       <div className="line-text">
         <textarea ref={box} rows={1} value={text} aria-label={`Line ${index + 1}`} placeholder="Nothing is said here" maxLength={600} spellCheck onFocus={() => { setDraft(shot.line ?? ''); select(shot.id); }} onBlur={() => setDraft(null)} onChange={(e) => write(e.target.value.replace(/\n/g, ' '))} onKeyDown={key}
           onPaste={(e) => { const t = e.clipboardData.getData('text/plain'); if (splitScript(t).length > 1 && !text.trim()) { e.preventDefault(); setDraft(null); layScript(t, shot.id); } }} />
-        <p><span className="num">{seconds(shot.duration)}</span>{STATE[state] && <span data-state={state}>{STATE[state]}</span>}<span className="line-tools">{state === 'ready' && <Button kind="quiet" icon="play" aria-label={`Hear line ${index + 1}`} title="Hear it" onClick={hear} />}<Button kind="quiet" icon="trash" aria-label={`Delete line ${index + 1} and its shot`} title="Delete the line and its shot" onClick={() => removeShot(shot.id)} /></span></p>
+        <p><span className="num">{seconds(shot.duration)}</span>{STATE[state] && <span data-state={state}>{own && state === 'failed' ? 'Not read yet' : STATE[state]}</span>}<span className="line-tools">{own && text.trim() && <Button kind="quiet" icon="mic" aria-label={`Read line ${index + 1} again`} title="Read this line again" onClick={() => { select(shot.id); ui({ dialog: 'record', reading: shot.id }); }} />}{state === 'ready' && <Button kind="quiet" icon="play" aria-label={`Hear line ${index + 1}`} title="Hear it" onClick={hear} />}<Button kind="quiet" icon="trash" aria-label={`Delete line ${index + 1} and its shot`} title="Delete the line and its shot" onClick={() => removeShot(shot.id)} /></span></p>
       </div>
     </li>
   );
@@ -151,8 +152,9 @@ function VoicePart() {
   const film = useFilm((s) => s.film), n = voiceOf(film);
   return (
     <div className="panel-scroll">
-      <div className="pair"><Slider label="Pace" value={n.speed} min={0.75} max={n.voice.startsWith('eleven:') ? 1.2 : 1.35} step={0.05} reset={1} from={1} show={(v) => `${v.toFixed(2)}×`} onChange={(speed) => setNarration({ speed }, 'speed')} />
+      <div className="pair"><Slider label="Pace" disabled={isOwn(n)} value={n.speed} min={0.75} max={n.voice.startsWith('eleven:') ? 1.2 : 1.35} step={0.05} reset={1} from={1} show={(v) => `${v.toFixed(2)}×`} onChange={(speed) => setNarration({ speed }, 'speed')} />
         <Slider label="Volume" value={n.volume} min={0} max={1.4} step={0.05} reset={1} show={(v) => `${Math.round(v * 100)}%`} onChange={(volume) => setNarration({ volume }, 'volume')} /></div>
+      <OwnVoice />
       <VoiceList value={n.voice} speed={n.speed} onPick={(voice) => setNarration({ voice })} />
       <p className="fine">These voices run on this device and cost nothing.</p>
     </div>

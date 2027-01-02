@@ -24,6 +24,7 @@ import { ChannelsView } from './views/Channels.tsx';
 import { ScriptPanel } from './ui/Script.tsx';
 import { PictureDialog } from './ui/PictureDialog.tsx';
 import { PostDialog } from './ui/Post.tsx';
+import { RecordDialog } from './ui/OwnVoice.tsx';
 
 const PANELS: { id: Panel; label: string; icon: string }[] = [{ id: 'script', label: 'Script', icon: 'script' }, { id: 'pictures', label: 'Pictures', icon: 'picture' }, { id: 'moves', label: 'Moves', icon: 'camera' }, { id: 'effects', label: 'Effects', icon: 'burst' }, { id: 'looks', label: 'Looks', icon: 'look' }, { id: 'text', label: 'Text', icon: 'text' }, { id: 'sound', label: 'Sound', icon: 'music' }, { id: 'adjust', label: 'Adjust', icon: 'dial' }];
 
@@ -38,7 +39,7 @@ export function App() {
       {view === 'channels' && <ChannelsView />}
       {view === 'generate' && <GenerateView />}
       {view === 'library' && <LibraryView />}
-      {dialog === 'export' && <ExportDialog />}{dialog === 'director' && <DirectorDialog />}{dialog === 'films' && <FilmsDialog />}{dialog === 'picture' && <PictureDialog />}{dialog === 'post' && <PostDialog />}{dialog === 'keys' && <KeysDialog />}
+      {dialog === 'export' && <ExportDialog />}{dialog === 'director' && <DirectorDialog />}{dialog === 'films' && <FilmsDialog />}{dialog === 'picture' && <PictureDialog />}{dialog === 'post' && <PostDialog />}{dialog === 'record' && <RecordDialog />}{dialog === 'keys' && <KeysDialog />}
       <DropTarget /><Toasts />
     </div>
   );

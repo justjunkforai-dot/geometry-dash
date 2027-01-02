@@ -14,7 +14,7 @@ import { Picker } from './KitFields.tsx';
 /** The kinds of video, each shown by a frame the app itself made with its settings. */
 export function FormatPicker({ kit, onChange }: { kit: Kit; onChange: (k: Kit) => void }) {
   const row = useRef<HTMLDivElement>(null), f = formatById.get(kit.format ?? '');
-  useEffect(() => { const on = row.current?.querySelector<HTMLElement>('[aria-pressed=true]'); if (on && row.current) row.current.scrollLeft = on.offsetLeft - (row.current.clientWidth - on.clientWidth) / 2; }, []);
+  useEffect(() => { const on = row.current?.querySelector<HTMLElement>('[aria-pressed=true]'); if (on && row.current) row.current.scrollLeft += on.getBoundingClientRect().left - row.current.getBoundingClientRect().left - (row.current.clientWidth - on.clientWidth) / 2; }, []);
   return (
     <section className="formats" aria-label="Format">
       <div className="format-row" ref={row}>
