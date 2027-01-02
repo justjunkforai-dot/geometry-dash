@@ -19,7 +19,7 @@ export const BOY: Build = {
 };
 /** Nell ten years later. The coat is still yellow. */
 export const TEEN: Build = {
-  ...NELL, leg: 0.52, torso: 0.45, head: { w: 0.42, h: 0.41, d: 0.39, n: 3.3 }, chest: [0.37, 0.25], hips: [0.36, 0.26], arm: 0.46, thick: 0.108, sharp: 4096,
+  ...NELL, hat: 'none', hairStyle: 'long', leg: 0.52, torso: 0.45, head: { w: 0.42, h: 0.41, d: 0.39, n: 3.3 }, chest: [0.37, 0.25], hips: [0.36, 0.26], arm: 0.46, thick: 0.108, sharp: 4096,
 };
 const person = (b: Partial<Build> & { face?: Build['face'] }): Build => ({ ...ADULT, skin: '#d9a07c', hair: '#4a3227', hairStyle: 'short', outfit: 'sweater', top: '#33506b', bottom: '#3c3f49', boots: '#2b2c33', accent: '#d8d2c4', hat: 'none', hatColour: '#33506b', face: { iris: '#5b6f8a', line: '#1d1416', brows: '#3a2721', lash: 0 }, ...b });
 export const FOLKS: Build[] = [
@@ -36,4 +36,4 @@ export const CASS: Build = { ...person({ hair: '#14151c', hairStyle: 'curly', ou
 /** Found the tide. */
 export const CAPTAIN: Build = person({ hair: '#d9dbe0', hairStyle: 'bun', outfit: 'coat', top: '#1f3a4d', bottom: '#14222e', boots: '#101317', hat: 'wide', hatColour: '#16222c', scarf: '#c8d6da', skin: '#8d5f45', face: { iris: '#2f8f92', line: '#1a1014', brows: '#c9ccd2', lash: 0.6, old: true } });
 /** Calls the names and reads the board. */
-export const CALLER: Build = person({ hat: 'cap', hatColour: '#5c1f2b', outfit: 'coat', top: '#7b2436', bottom: '#2a2026', boots: '#17141a', hair: '#2a1d1a', beard: '#3a2822', skin: '#d6a07e', scarf: '#e6d9b8' });
+export const CALLER: Build = person({ hat: 'cap', hatColour: '#5c1f2b', outfit: 'coat', top: '#7b2436', bottom: '#2a2026', boots: '#17141a', hair: '#2a1d1a', beard: '#3a2822', skin: '#d6a07e' });

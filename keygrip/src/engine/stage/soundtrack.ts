@@ -6,7 +6,7 @@ import { renderScore, type Cue } from '../sound/score.ts';
 import { duckPoints, levelAt, master, type Span } from '../sound/voice.ts';
 import { lengthOf, lines, starts, type Film, type Said, type Who } from './film.ts';
 
-const LOUD: Partial<Record<Who, number>> = { storm: 1.1, tiny: 0.85, rook: 1.06 }, WET: Partial<Record<Who, number>> = { storm: 0.3, tiny: 0.05, rook: 0.07, caller: 0.35, crowd: 0.3 };
+const LOUD: Partial<Record<Who, number>> = { storm: 1.1, tiny: 0.85, rook: 1.06, crowd: 0.45 }, WET: Partial<Record<Who, number>> = { storm: 0.3, tiny: 0.05, rook: 0.07, caller: 0.35, crowd: 0.3 };
 /** Everything a film sounds like: voices, the sounds of each shot, and music that steps back for both. */
 export async function soundtrack(film: Film, voices: Record<string, Float32Array>, said: Record<string, Said>, o: { only?: 'voice' | 'foley' | 'music' } = {}): Promise<Channels> {
   const RATE = 48000, length = lengthOf(film), ctx = new OfflineAudioContext(2, Math.ceil(length * RATE), RATE), hall = ctx.createConvolver(), wet = ctx.createGain(), sum = ctx.createGain(); hall.buffer = material(ctx).reverb; wet.gain.value = 0.9; hall.connect(wet).connect(sum); sum.connect(ctx.destination);

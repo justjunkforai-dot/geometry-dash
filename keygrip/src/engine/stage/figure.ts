@@ -84,7 +84,7 @@ export class Figure {
     if (b.beard) { const m = stuff(b.beard, null, { rough: 0.75, sheen: 0.5 }), R = h * 0.5; for (let i = 0; i < 15; i++) { const a = (i / 14 - 0.5) * 2.9, x = Math.sin(a) * w * 0.47, z = Math.cos(a) * d * 0.47, l = R * (0.5 + 0.55 * Math.cos(a * 0.8)); this.head.add(part(lock([[x, h * 0.28, z], [x * 1.08, h * 0.1, z * 1.1], [x * 0.9, h * 0.1 - l * 0.55, z * 1.08], [x * 0.6, h * 0.05 - l, z * 0.95]], (k) => 0.045 * (1 - k ** 2.2) + 0.006), m)); } for (const s of [-1, 1]) this.head.add(part(lock([[0, h * 0.3, d * 0.51], [s * w * 0.13, h * 0.29, d * 0.52], [s * w * 0.26, h * 0.2, d * 0.49]], (k) => 0.026 * (1 - k * 0.75)), m)); }
   }
   private hairOf() {
-    const { b } = this, { w, h, d } = b.head; if (b.hairStyle === 'none') return; if (b.hairStyle === 'mane') { this.mane = new Mane(this.head, b.head, b.hair, shadeOf(b.hair, 0.7)); return; } const m = stuff(b.hair, null, { rough: 0.42, clear: 0.25, sheen: 0.4 }), add = (p: [number, number, number][], r: number, flat = 0.55) => this.head.add(part(lock(p, (k) => r * Math.sin(Math.PI * Math.min(1, 0.16 + k * 0.84)) ** 0.7 + 0.002, { flat, steps: 16, seg: 12 }), m));
+    const { b } = this, { w, h, d } = b.head; if (b.hairStyle === 'none') return; if (b.hairStyle === 'mane') { this.mane = new Mane(this.head, b.head, b.hair, shadeOf(b.hair, 0.7)); return; } const m = stuff(b.hair, null, { rough: 0.42, clear: 0.25, sheen: 0.4 }), under = b.hat === 'beanie' || b.hat === 'cap' || b.hat === 'sou' || b.hat === 'wide', add = (p: [number, number, number][], r: number, flat = 0.55) => this.head.add(part(lock(/* What is under a hat stays under it. */ under ? p.map(([x, y, z]): [number, number, number] => { const k = Math.max(0, Math.min(1, (y / h - 0.66) / 0.16)); return [x * (1 - 0.2 * k), Math.min(y, h * 0.98), z * (1 - 0.2 * k)]; }) : p, (k) => r * Math.sin(Math.PI * Math.min(1, 0.16 + k * 0.84)) ** 0.7 + 0.002, { flat, steps: 16, seg: 12 }), m));
     if (b.hairStyle === 'bangs') { for (let i = 0; i < 7; i++) { const x = (i / 6 - 0.5) * w * 0.86, z = d * 0.5 * (1 - Math.abs(2 * x / w) ** 3.4) ** 0.3; add([[x * 0.75 - 0.02, h * 1.0, d * 0.3], [x - 0.01, h * 0.96, z + 0.02], [x + 0.006, h * 0.84, z + 0.026], [x + 0.028, h * (0.74 - 0.035 * Math.abs(i - 2)), z + 0.014]], 0.044); } for (const s of [-1, 1]) add([[s * w * 0.4, h * 0.95, d * 0.3], [s * w * 0.49, h * 0.75, d * 0.36], [s * w * 0.485, h * 0.45, d * 0.38], [s * w * 0.44, h * 0.16, d * 0.37]], 0.036); return; }
     // A cap of hair under everything, and locks that fall over it.
     const cap = part(loft([{ y: h * 0.52, w: w * 1.05, d: d * 0.9, z: -d * 0.1 }, { y: h * 0.8, w: w * 1.08, d: d * 1.02, z: -d * 0.05 }, { y: h * 0.95, w: w * 1.04, d: d * 1.0, z: -d * 0.03 }, { y: h * 1.04, w: w * 0.9, d: d * 0.86 }, { y: h * 1.08, w: w * 0.5, d: d * 0.5 }], { seg: 40 }), m); this.head.add(cap);
@@ -126,6 +126,7 @@ export class Figure {
   }
   /** Bends everything to a pose. `wind` lets loose ends fly. */
   pose(p: Pose, t: number, wind = 0.12) {
+    if (this.rest) for (const a of [this.armL, this.armR]) { const r = this.rest.get(a.root); if (r) { a.root.position.copy(r); a.root.scale.setScalar(1); a.fore.visible = true; } }
     const { b } = this, set = (a: Arm, l: Limb, s: number) => { a.root.rotation.set(-l.f, 0, s * l.o, 'ZXY'); a.fore.rotation.set(-l.b, 0, 0); }, reach = (l: Leg, q: Limb, s: number) => { l.root.rotation.set(-q.f, 0, s * q.o, 'ZXY'); l.shin.rotation.set(q.b, 0, 0); const y1 = l.thigh * Math.cos(q.f), y2 = y1 + l.calf * Math.cos(q.b - q.f); return Math.max(y1 + b.thick * 0.55, y2); };
     set(this.armL, p.armL, 1); set(this.armR, p.armR, -1); const high = Math.max(reach(this.legL, p.legL, 1), reach(this.legR, p.legR, -1));
     this.hips.position.y = high + p.lift * this.height; this.chest.rotation.set(p.lean, p.twist, -p.side, 'YXZ'); this.neck.rotation.set(p.nod, p.look, p.tilt, 'YXZ'); this.chest.scale.set(1 - p.squash * 0.5, 1 + p.squash, 1 - p.squash * 0.5);
@@ -138,6 +139,12 @@ export class Figure {
    * Brings a hand to `point` and closes it around a rod that runs along `axis`, both in world space. Call it after `pose`.
    * Elbow and shoulder follow. `out` is how far the elbow points away from the body.
    */
+  /** Deeper than an arm is long: what is past `point` is somewhere else. `deep` is 0 at the elbow and 1 at the shoulder. */
+  sink(side: 'L' | 'R', point: Vector3, deep: number) {
+    const arm = side === 'L' ? this.armL : this.armR, up = this.b.arm * 0.5; this.root.updateMatrixWorld(true); const goal = point.clone().applyMatrix4(this.chest.matrixWorld.clone().invert()), from = arm.root.position; this.rest ??= new Map(); if (!this.rest.has(arm.root)) this.rest.set(arm.root, from.clone());
+    from.z += this.b.chest[1] * (0.34 + 0.2 * deep); from.lerp(goal, 0.05 + 0.42 * deep); from.y += 0.03 * deep; const u = goal.clone().sub(from), l = u.length(); u.normalize(); const y = u.clone().multiplyScalar(-1), z = new Vector3(0, 0, 1).addScaledVector(y, -y.z).normalize(); arm.root.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(y.clone().cross(z), y, z)); arm.root.scale.set(1 + 0.12 * deep, l / up, 1 + 0.12 * deep); arm.fore.visible = false;
+  }
+  private rest?: Map<Group, Vector3>;
   hold(side: 'L' | 'R', point: Vector3, axis: Vector3, curl = 0.85, out = 0.5, rise = -1) {
     const arm = side === 'L' ? this.armL : this.armR, sg = side === 'L' ? 1 : -1, s = this.b.thick * 0.74, up = this.b.arm * 0.5, low = up * 0.92 - 0.004; this.root.updateMatrixWorld(true);
     const inv = this.chest.matrixWorld.clone().invert(), goal = point.clone().applyMatrix4(inv), rod = axis.clone().transformDirection(inv), from = arm.root.position, pole = new Vector3(sg * out, rise, rise > 0 ? 0.35 : -0.45).normalize(), turn = new Quaternion(), wrist = goal.clone(), u = new Vector3(), f = new Vector3(), m = new Matrix4();

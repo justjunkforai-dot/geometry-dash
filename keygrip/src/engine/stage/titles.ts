@@ -7,7 +7,7 @@ import { lines, shotAt, type Film, type Line, type Said } from './film.ts';
  * words gets two small words. Every word comes at the moment it is spoken and stays readable: two lines at most, clear of faces.
  */
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-const WIDE = '"Archivo Variable", sans-serif', BOOK = '"Newsreader Variable", "Newsreader", serif';
+const WIDE = '"Archivo Variable", sans-serif';
 interface Word { text: string; at: number; end: number; loud: boolean }
 /** When each written word is spoken. The voice sometimes counts words differently, then they share its time by length. */
 function timed(l: Line, v: Said | undefined): Word[] {
@@ -18,10 +18,14 @@ function timed(l: Line, v: Said | undefined): Word[] {
 function rows(g: Ctx, words: Word[], width: (w: Word) => number, gap: number, max: number): Word[][] { const total = words.reduce((n, w) => n + width(w) + gap, -gap); if (total <= max || words.length < 2) return [words]; let best = 1, off = Infinity, run = 0; for (let i = 1; i < words.length; i++) { run += width(words[i - 1]) + gap; const q = Math.max(run - gap, total - run); if (q < off) { off = q; best = i; } } void g; return [words.slice(0, best), words.slice(best)]; }
 const font = (g: Ctx, size: number, weight: number, family: string, o: { italic?: boolean; stretch?: number } = {}) => { g.font = `${o.italic ? 'italic ' : ''}${weight} ${size}px ${family}`; if ('fontStretch' in g) (g as unknown as { fontStretch: string }).fontStretch = (o.stretch ?? 100) >= 125 ? 'expanded' : (o.stretch ?? 100) <= 75 ? 'condensed' : 'normal'; };
 
+/** What is on the screen at once: a handful of words, never past the end of a sentence. */
+function phrases(ws: Word[]): Word[][] { const out: Word[][] = []; let now: Word[] = [], n = 0; ws.forEach((q, i) => { now.push(q); n += q.text.length + 1; const end = /[.,!?…]$/.test(q.text), next = ws[i + 1]; if (!next || (end && n > 7) || n + next.text.length > 25) { out.push(now); now = []; n = 0; } }); return out; }
+/** Whose words they are shows in the colour of the word that is being said. */
+const LIVE: Partial<Record<Line['who'], string>> = { juno: '#ffb057', caller: '#ff8d7a', nell: '#7be8dc' };
 function told(g: Ctx, l: Line, ws: Word[], t: number, gone: number, w: number, h: number, y: number) {
-  const u = w / 1080, size = 82 * u, gap = 19 * u, set = (q: Word) => font(g, q.loud ? size * 1.24 : size, q.loud ? 700 : 560, BOOK, { italic: q.loud }), text = (q: Word) => (q.loud ? q.text.toLowerCase().replace(/^\p{L}/u, (c) => (l.text.startsWith(q.text) ? c.toUpperCase() : c)) : q.text), width = (q: Word) => { set(q); return g.measureText(text(q)).width; };
-  const all = rows(g, ws, width, gap, 900 * u); g.textBaseline = 'alphabetic'; g.textAlign = 'left';
-  all.forEach((row, j) => { let x = (w - row.reduce((n, q) => n + width(q) + gap, -gap)) / 2; const base = h * y + (j - (all.length - 1) / 2) * size * 1.16; for (const q of row) { const k = smooth(-0.05, 0.1, t - q.at), live = t < q.end + 0.06; set(q); g.globalAlpha = k * gone; g.shadowColor = 'rgba(0,0,0,.72)'; g.shadowBlur = 26 * u; g.shadowOffsetY = 3 * u; g.fillStyle = live ? '#fffdf6' : '#efe6d6'; const yy = base + (1 - k) * 22 * u; g.fillText(text(q), x, yy); g.shadowBlur = 5 * u; g.fillText(text(q), x, yy); x += width(q) + gap; } });
+  const u = w / 1080, size = 92 * u, gap = 33 * u, set = (q: Word) => font(g, q.loud ? size * 1.28 : size, q.loud ? 900 : 800, WIDE), width = (q: Word) => { set(q); return g.measureText(q.text).width; }, parts = phrases(ws);
+  let n = 0; while (n + 1 < parts.length && t > parts[n + 1][0].at - 0.05) n++; const part = parts[n], all = rows(g, part, width, gap, 860 * u), tall = part.some((q) => q.loud) ? 1.24 : 1.1; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.lineJoin = 'round';
+  all.forEach((row, j) => { const wide = row.reduce((m, q) => m + width(q) + gap, -gap), fit = Math.min(1, (940 * u) / wide); let x = (w - wide * fit) / 2; const base = h * y + (j - (all.length - 1) / 2) * size * tall; for (const q of row) { const k = smooth(-0.02, 0.01, t - q.at), live = t >= q.at - 0.03 && t < q.end + 0.05, wq = width(q) * fit, pop = fit * (1 + 0.09 * Math.exp(-Math.max(0, t - q.at) * 12)); set(q); g.save(); g.globalAlpha = k * gone; g.translate(x + wq / 2, base - size * 0.34); g.scale(pop, pop); g.translate(-wq / 2 / fit, size * 0.34); g.shadowColor = 'rgba(8,6,14,.55)'; g.shadowBlur = 24 * u; g.shadowOffsetY = 6 * u; g.strokeStyle = 'rgba(14,10,20,.94)'; g.lineWidth = 17 * u; g.strokeText(q.text, 0, 0); g.shadowColor = 'transparent'; g.fillStyle = q.loud || live ? (LIVE[l.who] ?? '#ffd84d') : '#ffffff'; g.fillText(q.text, 0, 0); g.restore(); x += wq + gap * fit; } });
 }
 /** Thunder: as wide as the picture, one blow for every word. */
 function roared(g: Ctx, ws: Word[], t: number, gone: number, w: number, h: number, y: number, env: (t: number) => number) {
@@ -32,7 +36,7 @@ function roared(g: Ctx, ws: Word[], t: number, gone: number, w: number, h: numbe
     for (const a of row) { const v = smooth(-0.02, 0.05, t - a.at); g.globalAlpha = gone * v; g.shadowColor = 'rgba(70,150,255,.95)'; g.shadowBlur = (50 + 90 * loud + 120 * hit) * u; g.shadowOffsetY = 0; g.fillStyle = '#eaf6ff'; g.fillText(a.text, x, fit[j] * 0.36); g.shadowColor = 'rgba(4,12,26,.9)'; g.shadowBlur = 16 * u; g.shadowOffsetY = 6 * u; g.fillText(a.text, x, fit[j] * 0.36); x += g.measureText(a.text).width + sp; } g.restore(); });
 }
 /** Somebody who never raises the voice. It is simply there. */
-function plain(g: Ctx, text: string, t: number, gone: number, w: number, h: number, y: number, size: number, colour: string) { const u = w / 1080; font(g, size * u, 540, WIDE, { stretch: 100 }); g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.globalAlpha = gone * smooth(-0.02, 0.06, t); g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 22 * u; g.shadowOffsetY = 2 * u; g.fillStyle = colour; g.fillText(text, w / 2, h * y); g.shadowBlur = 5 * u; g.fillText(text, w / 2, h * y); }
+function plain(g: Ctx, text: string, t: number, gone: number, w: number, h: number, y: number, size: number, colour: string) { const u = w / 1080; font(g, size * u, 640, WIDE, { stretch: 100 }); g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.globalAlpha = gone * smooth(-0.02, 0.06, t); g.lineJoin = 'round'; g.strokeStyle = 'rgba(14,10,20,.9)'; g.lineWidth = 13 * u; g.strokeText(text, w / 2, h * y); g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 22 * u; g.shadowOffsetY = 2 * u; g.fillStyle = colour; g.fillText(text, w / 2, h * y); g.shadowBlur = 5 * u; g.fillText(text, w / 2, h * y); }
 /** The smallest voice in the sky: lower case, a little wobbly, one letter after the other. */
 function squeaked(g: Ctx, text: string, t: number, d: number, gone: number, w: number, h: number, y: number) { const u = w / 1080; font(g, 60 * u, 600, WIDE); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; const n = [...text], k = clamp(t / (d * 0.85)) * n.length; let x = (w - g.measureText(text).width) / 2; n.forEach((c, i) => { const q = clamp(k - i); g.globalAlpha = gone * q; g.shadowColor = 'rgba(20,40,70,.8)'; g.shadowBlur = 18 * u; g.shadowOffsetY = 2 * u; g.fillStyle = '#ffffff'; const yy = h * y + Math.sin(t * 9 + i * 0.7) * 3.2 * u + (1 - spring(q, 4, 0.3)) * 10 * u; g.fillText(c, x, yy); g.shadowBlur = 4 * u; g.fillText(c, x, yy); x += g.measureText(c).width; }); }
 
@@ -41,8 +45,8 @@ export function drawTitles(g: Ctx, film: Film, said: Record<string, Said>, T: nu
   const { shot, from } = shotAt(film, T + 1e-4), t = T - from; let any = false;
   for (const l of lines(shot)) {
     if (!l.text) continue;
-    const v = said[l.id], q = t - l.at, d = v?.d ?? 1, hold = l.who === 'rook' ? 0.5 : 0.3, gone = Math.min(1, (d + hold - q) / 0.12); if (q < -0.06 || gone <= 0) continue; any = true; g.save(); const y = l.y ?? 0.735;
-    if (l.who === 'storm') roared(g, timed(l, v), q, gone, w, h, y, (t) => { const i = Math.floor(t * 60); return v?.env[i] ?? 0; }); else if (l.who === 'rook') plain(g, l.text, q, gone, w, h, l.y ?? 0.79, 70, '#ffffff'); else if (l.who === 'tiny') squeaked(g, l.text, q, d, gone, w, h, y); else told(g, l, timed(l, v), q, gone, w, h, y); g.restore();
+    const v = said[l.id], q = t - l.at, d = v?.d ?? 1, hold = l.who === 'rook' ? 0.5 : 0.3, gone = Math.min(1, (d + hold - q) / 0.12); if (q < -0.06 || gone <= 0) continue; any = true; g.save(); /* The last fifth belongs to the buttons of the app it is watched in. */ const y = Math.min(0.8, l.y ?? 0.735);
+    if (l.who === 'storm') roared(g, timed(l, v), q, gone, w, h, y, (t) => { const i = Math.floor(t * 60); return v?.env[i] ?? 0; }); else if (l.who === 'rook') plain(g, l.text, q, gone, w, h, Math.min(0.76, l.y ?? 0.76), 88, '#ffffff'); else if (l.who === 'tiny') squeaked(g, l.text, q, d, gone, w, h, y); else told(g, l, timed(l, v), q, gone, w, h, y); g.restore();
   }
   return any;
 }

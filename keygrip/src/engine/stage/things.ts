@@ -27,6 +27,7 @@ export function loaf(): Group {
 /** A wicker basket full of bread. */
 export function basket(loaves = 4): Group {
   const k = new Kit(), wick = stuff('#a8793f', 'rib', { bump: 1.6, rough: 0.9 }); k.loft(wick, [{ y: 0, w: 0.36, d: 0.24, n: 3.4 }, { y: 0.02, w: 0.4, d: 0.27, n: 3.4 }, { y: 0.12, w: 0.46, d: 0.32, n: 3.4 }, { y: 0.135, w: 0.48, d: 0.34, n: 3.4 }, { y: 0.15, w: 0.47, d: 0.33, n: 3.4 }, { y: 0.14, w: 0.42, d: 0.28, n: 3.4 }, { y: 0.03, w: 0.34, d: 0.22, n: 3.4 }], 0, 0, 0, { seg: 40, open: true }); k.box(wick, 0, 0.01, 0, 0.36, 0.02, 0.24, { r: 0.01 });
+  k.add(lock([[-0.22, 0.13, 0], [-0.2, 0.28, 0], [-0.11, 0.375, 0], [0, 0.4, 0], [0.11, 0.375, 0], [0.2, 0.28, 0], [0.22, 0.13, 0]], () => 0.015, { seg: 8, steps: 26 }), wick);
   const g = k.done(); for (let i = 0; i < loaves; i++) { const b = loaf(); b.position.set((noise(i * 3) - 0.5) * 0.08, 0.13 + floor(i / 3) * 0.075, ((i % 3) - 1) * 0.085 + floor(i / 3) * 0.03); b.rotation.set((noise(i) - 0.5) * 0.5, (noise(i * 7) - 0.5) * 0.4, (noise(i * 5) - 0.5) * 0.22); g.add(b); } return g;
 }
 /** A candle; `burn` moves its flame. */
