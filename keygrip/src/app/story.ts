@@ -2,6 +2,7 @@ import { CAPTIONS, restingHeight } from '../engine/captions.ts';
 import { cardTitle } from '../engine/cards.ts';
 import { effectById } from '../engine/effects/catalog.ts';
 import { newFilm } from '../engine/film.ts';
+import { withFormat } from '../engine/formats.ts';
 import { lookById } from '../engine/looks/catalog.ts';
 import { moveById } from '../engine/moves/catalog.ts';
 import { plainLine } from '../engine/narration.ts';
@@ -9,11 +10,12 @@ import { SCORES } from '../engine/sound/score.ts';
 import { ideasPrompt, IDEAS_SCHEMA, keywords, looseJson, plainPost, plainStory, postPrompt, readPost, readStory, SPOKEN_MOVES, storyPrompt, storySchema } from '../engine/story.ts';
 import { ASPECTS, type Asset, type Film, type Idea, type Job, type JoinKind, type Kit, type ModelDetail, type ModelSummary, type Post, type Shot, type StockPicture, type Story, type StoryBrief, type StoryLine } from '../engine/types.ts';
 import { askChrome, chromeWriter, claudeHere } from './host.ts';
+import { dressed, exampleById } from './examples.ts';
 import { NARRATION, settled } from './play/voice.ts';
 import { prefs } from './state/db.ts';
 import { withMove } from './state/film.ts';
 import { api, assetOf, useLibrary } from './state/library.ts';
-import { SAMPLES } from './state/samples.ts';
+import { SAMPLES, SHELF } from './state/samples.ts';
 import { canSearch, searchStock, SOURCES, takeStock, type Kind } from './state/stock.ts';
 import { shotFrom } from './ui/Pictures.tsx';
 import { useDraft } from './views/draft.ts';
@@ -48,7 +50,11 @@ async function ask(who: Writer, system: string, prompt: string, schema: object, 
   throw nobody();
 }
 
+/** A finished script only asks the writer for pictures and camera moves, so it goes ahead without one when the writer fails. */
 export async function writeStory(brief: StoryBrief, signal?: AbortSignal, who?: Writer, onDownload?: (share: number) => void): Promise<Story> {
+  try { return await written(brief, signal, who, onDownload); } catch (e) { if (!brief.verbatim || signal?.aborted) throw e; return plainStory(brief.topic, brief.format); }
+}
+async function written(brief: StoryBrief, signal?: AbortSignal, who?: Writer, onDownload?: (share: number) => void): Promise<Story> {
   const w = who ?? (await automatic())?.id;
   if (!w || w === 'chat') { if (brief.verbatim) return plainStory(brief.topic, brief.format); throw nobody(); }
   if (w === 'claude' || w === 'local') return readStory(await api('api/story', { json: { brief }, signal }), brief);
@@ -86,9 +92,12 @@ export async function paint(prompt: string, aspect: string, signal?: AbortSignal
 const fit = (p: StockPicture, aspect: number) => Math.abs(Math.log(p.width / p.height / aspect));
 export const shapeWord = (a: number) => (a < 0.85 ? 'tall' : a > 1.2 ? 'wide' : 'square');
 async function find(line: StoryLine, aspect: number, kind: Kind, used: Set<string>, signal?: AbortSignal): Promise<Asset | null> {
-  const words = (line.search || keywords(line.say)).split(/\s+/).filter(Boolean), tries = [words.join(' '), words.slice(-2).join(' '), words.slice(0, 2).join(' '), words[words.length - 1] ?? ''].filter((q, i, a) => q && a.indexOf(q) === i);
+  const words = (line.search || keywords(line.say)).split(/\s+/).filter(Boolean), tries = [words.join(' '), words.slice(-2).join(' '), words.slice(0, 2).join(' '), words[words.length - 1] ?? ''].filter((q, i, a) => q && a.indexOf(q) === i); let trouble = '';
   for (const q of kind === 'video' ? tries.slice(0, 2) : tries) {
-    const { pictures } = await searchStock({ q, shape: shapeWord(aspect), kind }, signal);
+    let { pictures, notes } = await searchStock({ q, shape: shapeWord(aspect), kind }, signal);
+    // A picture of another shape still works, because the camera only ever shows a part of it.
+    if (!pictures.length) ({ pictures, notes } = await searchStock({ q, kind }, signal));
+    trouble ||= notes[0] ?? '';
     // Share-alike files would pass their licence on to the video, so only a person may choose one.
     // The first few are the best match; among those, the one that loses least when it is cropped.
     for (const p of pictures.filter((x) => !used.has(`${x.source}:${x.id}`) && !/\bSA\b/i.test(x.license)).slice(0, 6).sort((a, b) => fit(a, aspect) - fit(b, aspect)).slice(0, 3)) {
@@ -96,13 +105,16 @@ async function find(line: StoryLine, aspect: number, kind: Kind, used: Set<strin
       try { return await takeStock(p, signal); } catch (e) { if (e instanceof DOMException && e.name === 'AbortError') throw e; }
     }
   }
+  if (trouble) throw new Error(trouble);
   return null;
 }
 
-/** One source per line. Lines nothing was found for borrow from their neighbours, and are counted. */
-export async function picturesFor(story: Story, how: Kit['pictures'], shape: Kit['shape'], mine: string[], onEach?: (done: number, total: number) => void, signal?: AbortSignal): Promise<{ sources: string[]; missing: number }> {
-  const own = mine.length ? mine : SAMPLES.filter((s) => !s.set).map((s) => `sample:${s.id}`), total = story.lines.length;
-  if (how === 'mine' || (how === 'make' ? !canPaint() : !canSearch())) return { sources: story.lines.map((_, i) => own[i % own.length]), missing: 0 };
+/** What came of looking for pictures: lines that got none of their own are listed, with the reason when a library failed. */
+export interface Found { sources: string[]; missing: number[]; why: string }
+/** One source per line. A line nothing was found for borrows from a neighbour, or from the shelf, so there is always a film. */
+export async function picturesFor(story: Story, how: Kit['pictures'], shape: Kit['shape'], mine: string[], onEach?: (done: number, total: number) => void, signal?: AbortSignal): Promise<Found> {
+  const own = mine.length ? mine : SHELF.map((s) => `sample:${s.id}`), total = story.lines.length;
+  if (how === 'mine' || (how === 'make' ? !canPaint() : !canSearch())) return { sources: story.lines.map((_, i) => own[i % own.length]), missing: [], why: '' };
   const aspect = shape === 'source' ? 9 / 16 : ASPECTS[shape], used = new Set<string>(), got = new Array<string | null>(total).fill(null); let done = 0, problem: unknown = null;
   onEach?.(0, total);
   const work = async (i: number) => {
@@ -112,9 +124,8 @@ export async function picturesFor(story: Story, how: Kit['pictures'], shape: Kit
   };
   const queue = story.lines.map((_, i) => i), hand = async () => { for (let i = queue.shift(); i !== undefined; i = queue.shift()) { signal?.throwIfAborted(); await work(i); } };
   await Promise.all(Array.from({ length: how === 'make' ? 2 : 3 }, hand));
-  const found = got.filter((g): g is string => !!g);
-  if (!found.length) throw problem instanceof Error ? problem : new Error('No pictures were found for this story. Try again, or use your own.');
-  return { sources: got.map((g, i) => g ?? [...got.slice(0, i)].reverse().find(Boolean) ?? got.slice(i).find(Boolean) ?? found[0]), missing: total - found.length };
+  const any = got.some(Boolean);
+  return { sources: got.map((g, i) => g ?? (any ? got.slice(0, i).findLast(Boolean) ?? got.slice(i).find(Boolean) : null) ?? own[i % own.length]), missing: got.flatMap((g, i) => (g ? [] : [i])), why: !(problem instanceof Error) ? '' : problem instanceof TypeError ? 'The picture libraries could not be reached.' : problem.message };
 }
 
 /* ---- Cutting it together ---- */
@@ -144,12 +155,28 @@ export async function buildStory(story: Story, sources: string[], kit: Kit, chan
   });
 }
 
+/** Looks for a picture for some lines of a film that already exists, by what the writer wanted to see or by the words themselves. */
+export async function lookFor(shots: Shot[], aspect: number, onEach: (done: number, total: number) => void, signal?: AbortSignal): Promise<Map<string, string>> {
+  const lines = shots.map((s) => ({ say: plainLine(s.line ?? ''), picture: s.brief?.picture ?? '', search: s.brief?.search ?? '', move: '', effect: null, card: null })), out = new Map<string, string>(), used = new Set<string>(), queue = shots.map((_, i) => i); let done = 0, problem: unknown = null;
+  onEach(0, shots.length);
+  const hand = async () => { for (let i = queue.shift(); i !== undefined; i = queue.shift()) { signal?.throwIfAborted(); try { const a = await find(lines[i], aspect, 'image', used, signal); if (a) out.set(shots[i].id, `asset:${a.id}`); } catch (e) { if (e instanceof DOMException && e.name === 'AbortError') throw e; problem = e; } onEach(++done, shots.length); } };
+  await Promise.all([hand(), hand(), hand()]);
+  if (!out.size && problem) throw problem instanceof TypeError ? new Error('The picture libraries could not be reached. Check the connection and try again.') : problem;
+  return out;
+}
+
 export type Step = { at: 'writing'; download?: number } | { at: 'pictures'; done: number; total: number } | { at: 'cutting' };
-export async function makeStory(o: { brief: StoryBrief; kit: Kit; mine: string[]; /** A plan that is already written. */ story?: Story; writer?: Writer; channel?: string; onStep?: (s: Step) => void; signal?: AbortSignal }): Promise<{ film: Film; missing: number }> {
+export async function makeStory(o: { brief: StoryBrief; kit: Kit; mine: string[]; /** A plan that is already written. */ story?: Story; writer?: Writer; channel?: string; onStep?: (s: Step) => void; signal?: AbortSignal }): Promise<{ film: Film; missing: number; why: string }> {
   o.onStep?.({ at: 'writing' });
-  const story = o.story ?? (await writeStory({ ...o.brief, format: o.kit.format ?? undefined }, o.signal, o.writer, (download) => o.onStep?.({ at: 'writing', download }))), { sources, missing } = await picturesFor(story, o.kit.pictures, o.kit.shape, o.mine, (done, total) => o.onStep?.({ at: 'pictures', done, total }), o.signal);
+  const story = o.story ?? (await writeStory({ ...o.brief, format: o.kit.format ?? undefined }, o.signal, o.writer, (download) => o.onStep?.({ at: 'writing', download }))), { sources, missing, why } = await picturesFor(story, o.kit.pictures, o.kit.shape, o.mine, (done, total) => o.onStep?.({ at: 'pictures', done, total }), o.signal);
   o.onStep?.({ at: 'cutting' });
-  return { film: await buildStory(story, sources, o.kit, o.channel), missing };
+  const film = await buildStory(story, sources, o.kit, o.channel); return { film: { ...film, shots: film.shots.map((s, i) => (missing.includes(i) ? { ...s, standIn: true } : s)) }, missing: missing.length, why };
+}
+
+/** One of the stories that come with the app, cut by the same rules as every other film. */
+export async function makeExample(id: string): Promise<Film> {
+  const e = exampleById.get(id)!, film = await buildStory(e.story, e.shots.map((s) => s.source), { ...withFormat(KIT, e.format), shape: e.shape });
+  return settled({ ...film, shots: film.shots.map((s, i) => dressed(s, e.shots[i])) });
 }
 
 /* ---- Credits ---- */

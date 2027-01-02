@@ -81,4 +81,7 @@ export function setLength(id: string, duration: number) {
   const { film } = useFilm.getState(), i = film.shots.findIndex((s) => s.id === id), least = leastLengths(film, timingFor(film))[i] ?? 0;
   patchShot(least ? { duration: Math.max(least, duration), pause: Math.max(0, Math.round((duration - least) * 100) / 100) || undefined } : { duration }, 'duration', id);
 }
-export const putPicture = (id: string, source: string) => patchShot((s) => ({ source, clip: undefined, focus: { ...UNAIMED }, moves: s.moves.length ? s.moves : [{ id: 'dolly-in', amount: 1 }], speed: s.clip ? 'ease' : s.speed }), '', id);
+const pictured = (s: Shot, source: string): Partial<Shot> => ({ source, clip: undefined, standIn: undefined, focus: { ...UNAIMED }, moves: s.moves.length ? s.moves : [{ id: 'dolly-in', amount: 1 }], speed: s.clip ? 'ease' : s.speed });
+export const putPicture = (id: string, source: string) => patchShot((s) => pictured(s, source), '', id);
+/** Several at once, as one step to undo. */
+export const putPictures = (found: Map<string, string>) => edit((f) => ({ ...f, shots: f.shots.map((s) => { const a = found.get(s.id); return a ? { ...s, ...pictured(s, a) } : s; }) }));

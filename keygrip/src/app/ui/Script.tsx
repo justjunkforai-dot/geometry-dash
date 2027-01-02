@@ -10,11 +10,13 @@ import { filmAspect } from '../play/frame.ts';
 import { wake } from '../play/sound.ts';
 import { seek, setSound } from '../play/player.ts';
 import { retryVoice, sayOnce, SILENT, stateOf, timingFor, useVoice, voiceOf } from '../play/voice.ts';
-import { blankShot, removeShot, select, useFilm, useShot } from '../state/film.ts';
+import { blankShot, removeShot, select, undo, useFilm, useShot } from '../state/film.ts';
 import { api, assetOf, useLibrary } from '../state/library.ts';
 import { sampleUrl } from '../state/samples.ts';
-import { findMoments, isCard, layScript, mergeLine, setCaptions, setCard, setEdit, setLine, setNarration, setOverlay, splitLine } from '../state/script.ts';
+import { findMoments, isCard, layScript, mergeLine, putPictures, setCaptions, setCard, setEdit, setLine, setNarration, setOverlay, splitLine } from '../state/script.ts';
+import { canSearch } from '../state/stock.ts';
 import { problem, toast, ui, useUi } from '../state/ui.ts';
+import { lookFor } from '../story.ts';
 import { Button, Empty, seconds, Slider, Toggle } from './controls.tsx';
 import { EnergyFields } from './Formats.tsx';
 import { Thumb } from './Pictures.tsx';
@@ -47,11 +49,32 @@ function Lines() {
   return (
     <div className="panel-scroll lines">
       {!written && <Paste />}
+      {film.shots.some((s) => s.standIn) && <FindPictures />}
       <ol>{film.shots.map((s, i) => <Line key={s.id} shot={s} index={i} on={s.id === shotId} state={stateOf(film, s, takes)} last={i === film.shots.length - 1} />)}</ol>
       {error ? <p className="warn" role="alert">{error} <button type="button" className="link" onClick={retryVoice}>Try again</button></p> : download !== null && <p className="fine" role="status">The voice is downloading, {Math.round(download * 100)}%. This happens once.</p>}
       {written && <p className="fine">{words} words, {seconds(total)}. Return cuts a line in two. Put *stars* around a word to stress it in the captions.</p>}
+      {written && !film.shots.some((s) => s.standIn) && <FindPictures />}
     </div>
   );
+}
+
+/** Finds a picture for every line that only has a stand-in, or for all of them. */
+function FindPictures() {
+  const film = useFilm((s) => s.film), [run, setRun] = useState<{ stop: AbortController; done: number; total: number } | null>(null), lines = film.shots.filter((s) => plainLine(s.line ?? '')), loose = lines.filter((s) => s.standIn);
+  useEffect(() => () => run?.stop.abort(), []); // eslint-disable-line
+  if (!canSearch() || !lines.length) return null;
+  const go = async (which: Shot[]) => {
+    const stop = new AbortController(); setRun({ stop, done: 0, total: which.length });
+    try {
+      const found = await lookFor(which, filmAspect(film), (done, total) => setRun({ stop, done, total }), stop.signal), left = which.length - found.size;
+      if (useFilm.getState().film.id !== film.id) return;
+      if (found.size) putPictures(found);
+      toast(!found.size ? 'Nothing fitting was found. Try other words in the picture of a line.' : left ? `${found.size} of ${which.length} lines have a new picture.` : 'Every line has a picture.', found.size ? { action: { label: 'Undo', run: undo } } : {});
+    } catch (e) { problem(e); } finally { setRun(null); }
+  };
+  if (run) return <p className="find-all" role="status"><span>Finding pictures, {run.done} of {run.total}</span><Button kind="quiet" onClick={() => run.stop.abort()}>Stop</Button></p>;
+  if (loose.length) return <p className="find-all" data-note><span>{loose.length === lines.length ? 'These pictures are stand-ins.' : loose.length === 1 ? 'One picture is a stand-in.' : `${loose.length} pictures are stand-ins.`}</span><Button icon="search" onClick={() => void go(loose)}>Find pictures</Button></p>;
+  return <p className="find-all"><Button kind="quiet" icon="search" onClick={() => void go(lines)}>Find new pictures for every line</Button></p>;
 }
 
 function Paste() {

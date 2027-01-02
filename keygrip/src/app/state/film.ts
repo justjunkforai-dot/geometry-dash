@@ -132,7 +132,7 @@ export function readFilm(raw: unknown): Film | null {
     return {
       ...d, ...s, id: typeof s.id === 'string' ? s.id : d.id, duration: num(s.duration, 4, 0.3, 60), relief: num(s.relief, 1, 0, 2),
       focus: { x: num(s.focus?.x, 0.5, 0, 1), y: num(s.focus?.y, 0.5, 0, 1) }, lens: { ...d.lens, ...s.lens }, adjust: { ...d.adjust, ...s.adjust }, look: { ...d.look, ...s.look }, sound: { ...d.sound, ...s.sound },
-      line: typeof s.line === 'string' ? s.line.slice(0, 600) : undefined, pause: num(s.pause, 0, 0, 60) || undefined, brief: s.brief && typeof s.brief.picture === 'string' ? { picture: s.brief.picture, search: String(s.brief.search ?? '') } : undefined,
+      line: typeof s.line === 'string' ? s.line.slice(0, 600) : undefined, pause: num(s.pause, 0, 0, 60) || undefined, brief: s.brief && typeof s.brief.picture === 'string' ? { picture: s.brief.picture, search: String(s.brief.search ?? '') } : undefined, standIn: s.standIn === true || undefined,
       moves: (s.moves ?? []).filter((m) => moveById.get(m.id)?.pose), effects: (s.effects ?? []).filter((e) => effectById.has(e.id)), titles: Array.isArray(s.titles) ? s.titles : [],
     };
   });

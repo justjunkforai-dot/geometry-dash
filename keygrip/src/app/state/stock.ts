@@ -15,10 +15,10 @@ const getJson = async (url: string, o: { signal?: AbortSignal; headers?: Record<
 };
 const pexelsKey = () => prefs.get<string>('pexelsKey', '') || undefined;
 
-export async function searchStock(o: { q: string; shape: string; kind: Kind; page?: number }, signal?: AbortSignal): Promise<{ pictures: StockPicture[]; notes: string[] }> {
-  if (useLibrary.getState().mode === 'server') return api(`api/stock?q=${encodeURIComponent(o.q)}&shape=${o.shape}&kind=${o.kind}&page=${o.page ?? 1}`, { signal });
+export async function searchStock(o: { q: string; /** Left out, pictures of every shape come back. */ shape?: string; kind: Kind; page?: number }, signal?: AbortSignal): Promise<{ pictures: StockPicture[]; notes: string[] }> {
+  if (useLibrary.getState().mode === 'server') return api(`api/stock?q=${encodeURIComponent(o.q)}&shape=${o.shape ?? ''}&kind=${o.kind}&page=${o.page ?? 1}`, { signal });
   const { searchStock: search } = await import('../../engine/stock/index.ts');
-  return search({ q: o.q, shape: o.shape as 'tall', kind: o.kind, page: o.page ?? 1 }, (url, init) => getJson(url, { ...init, signal: init?.signal ?? signal }), { pexelsKey: pexelsKey() });
+  return search({ q: o.q, shape: o.shape as 'tall' | undefined, kind: o.kind, page: o.page ?? 1 }, (url, init) => getJson(url, { ...init, signal: init?.signal ?? signal }), { pexelsKey: pexelsKey() });
 }
 
 /** Brings a found picture or clip into the library, with its credit. */

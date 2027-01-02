@@ -3,6 +3,7 @@ import { polish } from '../../engine/sound/index.ts';
 import { estimate, plainLine, settleLengths, type Timing } from '../../engine/narration.ts';
 import type { Film, Narration, Shot, SpokenWord } from '../../engine/types.ts';
 import { voiceById, VOICES } from '../../engine/voice/voices.ts';
+import { spokenBefore } from '../examples.ts';
 import { db } from '../state/db.ts';
 import { useFilm } from '../state/film.ts';
 import { api, assetOf } from '../state/library.ts';
@@ -45,6 +46,7 @@ const digest = async (s: string) => [...new Uint8Array(await crypto.subtle.diges
 async function make(n: Narration, text: string): Promise<Take> {
   const id = crypto.subtle ? `voice:${await digest(keyOf(n, text))}` : '', [where, name] = n.voice.split(':');
   let kept = id ? await db.get<Kept>('files', id).catch(() => undefined) : undefined;
+  if (!kept && where === 'local') { const ready = await spokenBefore(n.voice, n.speed, text); if (ready) kept = ready; }
   if (!kept) {
     if (where === 'local') {
       const { speak } = await import('../../engine/voice/client.ts');

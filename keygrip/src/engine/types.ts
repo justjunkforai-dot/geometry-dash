@@ -69,6 +69,8 @@ export interface Shot {
   pause?: number;
   /** What the writer wanted to see here, kept so another picture can be found or made later. */
   brief?: { picture: string; search: string };
+  /** The picture only holds the place, because none was found for this line yet. */
+  standIn?: boolean;
   /** Set when the source is a video: the shot plays this part of it instead of filming a photo. */
   clip?: { start: number; length: number; width: number; height: number };
 }

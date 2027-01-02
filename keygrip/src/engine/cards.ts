@@ -5,7 +5,7 @@ import type { Shot, Title } from './types.ts';
 /** How long a big word stays. */
 const STAY = 3;
 /** A number over its unit reads from across the room; a time or a place stays on one line. */
-const stacked = (t: string) => { const m = /^([#$£€]?[\d.,:]+[KMB%]?)\s+(.{3,})$/.exec(t); return m ? `${m[1]}\n${m[2]}` : t.length > 9 ? t.replace(/\s+(?=\S+$)/, '\n') : t; };
+const stacked = (t: string) => { const m = /^([#$£€−-]?[\d.,:]+[KMB%]?)\s+(.{3,})$/.exec(t); return m ? `${m[1]}\n${m[2]}` : t.length > 9 ? t.replace(/\s+(?=\S+$)/, '\n') : t; };
 /** A writer's card as a title: huge, at the top, standing in the scene. `auto` lets it move once the picture is known. */
 export function cardTitle(text: string): Title {
   return { text: stacked(text.trim().toUpperCase()), style: 'stack', x: 0.5, y: 0.25, size: 1, color: '#f3f3f2', start: 0, end: STAY, behind: true, auto: true };
@@ -48,6 +48,6 @@ export function placeCard(t: Title, sight: Sight, aspect: number): Title {
   const { auto: _, ...rest } = t, tall = aspect < 0.8, head = tall ? 0.085 : 0.06, foot = tall ? 0.56 : 0.66;
   // A smaller word behind something looks better than a large one in front of everything.
   const spots = [1, 0.76].flatMap((k) => { const size = t.size * k, half = stackOf(t.text, aspect, 1, size).h / 2, top = head + half; return Array.from({ length: 9 }, (_, i) => top + Math.max(0, foot - half - top) * (i / 8)).map((y) => { const hide = covered({ ...t, size }, y, sight, aspect); return { y, size, most: Math.max(...hide), any: hide.reduce((a, b) => a + b, 0) / hide.length }; }); });
-  const good = spots.filter((s) => s.any > 0.05 && s.most < 0.42).sort((a, b) => b.size - a.size || Math.abs(a.any - 0.16) - Math.abs(b.any - 0.16))[0]; if (good) return { ...rest, y: good.y, size: good.size, behind: true };
+  const good = spots.filter((s) => s.any > 0.05 && s.most < 0.28).sort((a, b) => b.size - a.size || Math.abs(a.any - 0.16) - Math.abs(b.any - 0.16))[0]; if (good) return { ...rest, y: good.y, size: good.size, behind: true };
   const clear = spots.find((s) => s.most <= 0.05); return clear ? { ...rest, y: clear.y, size: clear.size, behind: true } : { ...rest, y: spots[0].y + (tall ? 0.02 : 0), behind: false };
 }

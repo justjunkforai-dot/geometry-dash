@@ -104,6 +104,7 @@ function tick(t: number) {
   requestAnimationFrame(tick);
   const dt = Math.min(0.5, (t - last) / 1000); last = t;
   if (busy || document.hidden) return;
+  if (shotAt() !== around) load();
   const { playing, shown, waiting } = usePlayer.getState();
   let drew = false;
   if (playing) {
@@ -134,11 +135,26 @@ function adapt(ms: number) {
   if (pace > 25) { scale = Math.max(0.35, scale * clamp(Math.sqrt(18 / pace), 0.6, 0.94)); pace = 18; } else if (steady > 150 && scale < 1) { scale = Math.min(1, scale * 1.12); steady = 0; }
 }
 
+/* ---- Pictures in time for the playhead ---- */
+
+/** An open picture takes about 30 MB, so a long film keeps only the ones around the playhead. Phones get a smaller window. */
+const WINDOW = matchMedia('(pointer: coarse)').matches ? 6 : 14;
+let around = -1, opening = 0;
+const shotAt = () => { const { placed } = layout(useFilm.getState().film), i = placed.findIndex((p) => time < p.end); return i < 0 ? placed.length - 1 : i; };
+/** What is on screen first, then what comes next, and around to the beginning again. */
+function nearby(): string[] {
+  const { shots } = useFilm.getState().film, i = Math.max(0, shotAt());
+  return [...new Set([...shots.slice(i), ...shots.slice(0, i)].filter((s) => !s.clip).map((s) => s.source))].slice(0, WINDOW);
+}
+function load() {
+  around = shotAt();
+  for (const source of nearby()) { if (opening >= 2) return; if (useScenes.getState().scenes[source]) continue; opening++; void ensure(source).catch(() => {}).finally(() => { opening--; load(); }); }
+}
+
 /* ---- Keeping up with edits ---- */
 
 export function startPlayer() {
-  keepInMemory(() => new Set(useFilm.getState().film.shots.filter((s) => !s.clip).map((s) => s.source)));
-  const load = () => { for (const s of useFilm.getState().film.shots) if (!s.clip && !useScenes.getState().scenes[s.source]) void ensure(s.source).catch(() => {}); };
+  keepInMemory(() => new Set(nearby()));
   const aim = () => settleFocus(peek, filmAspect);
   useFilm.subscribe((s, old) => {
     if (s.film !== old.film) {

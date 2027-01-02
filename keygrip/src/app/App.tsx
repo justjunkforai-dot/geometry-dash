@@ -45,7 +45,7 @@ export function App() {
 }
 
 function TopBar() {
-  const film = useFilm((s) => s.film), canUndo = useFilm((s) => s.past.length > 0), canRedo = useFilm((s) => s.future.length > 0), saved = useFilms((s) => s.saved), mode = useLibrary((s) => s.mode);
+  const film = useFilm((s) => s.film), canUndo = useFilm((s) => s.past.length > 0), canRedo = useFilm((s) => s.future.length > 0), saved = useFilms((s) => s.saved), mode = useLibrary((s) => s.mode), fresh = useFilm((s) => s.untouched);
   return (
     <header className="top">
       <div className="top-left"><button type="button" className="brand" aria-label="Films" title="Your films" onClick={() => ui({ dialog: 'films' })}><Mark /><b>Keygrip</b></button><EditableName className="film-name" value={film.name} placeholder="Untitled film" label="Film name" onCommit={(name) => edit((f) => ({ ...f, name: name || 'Untitled film' }))} />{saved === 'no' && <span className="warn">Not saved</span>}</div>
@@ -54,7 +54,7 @@ function TopBar() {
         <Button kind="quiet" icon="undo" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={undo} /><Button kind="quiet" icon="redo" aria-label="Redo" title="Redo" disabled={!canRedo} onClick={redo} />
         {mode && !inClaude() && <Button kind="quiet" icon="key" aria-label="Connections" title="Connections" onClick={() => ui({ dialog: 'keys' })} />}
         {inClaude() && <claude-share hidden />}
-        <Button icon="slate" onClick={() => ui({ dialog: 'director' })}>Make a film</Button><Button kind="primary" disabled={!film.shots.length} onClick={() => ui({ dialog: 'export' })}>Export</Button>
+        <Button kind={fresh ? 'primary' : 'plain'} icon="slate" onClick={() => ui({ dialog: 'director' })}>Make a film</Button><Button kind={fresh ? 'plain' : 'primary'} disabled={!film.shots.length} icon="save" onClick={() => ui({ dialog: 'export' })}>Export</Button>
       </div>
     </header>
   );

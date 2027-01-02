@@ -1,6 +1,7 @@
 import { create } from 'zustand';
+import { withFormat } from '../../engine/formats.ts';
 import { newId } from '../../engine/shot.ts';
-import type { Asset, Channel, Film, Idea, Project } from '../../engine/types.ts';
+import type { Asset, Channel, Film, Idea, Kit, Project } from '../../engine/types.ts';
 import { exportFilm, type Size } from '../play/export.ts';
 import { speakFilm } from '../play/voice.ts';
 import { sourceOf } from '../ui/KitFields.tsx';
@@ -8,7 +9,7 @@ import { fullKit, KIT, makeStory, type Step } from '../story.ts';
 import { db, prefs } from './db.ts';
 import { storeFilm, useFilms } from './films.ts';
 import { addAsset, api, useLibrary } from './library.ts';
-import { SAMPLES } from './samples.ts';
+import { SHELF } from './samples.ts';
 import { problem } from './ui.ts';
 
 /** Channels keep what every video of a series shares. They are stored next to the films. */
@@ -39,7 +40,7 @@ function keep() {
   }, 500);
 }
 export const openChannel = (id: string | null) => { prefs.set('channel', id); useChannels.setState({ open: id }); };
-export function addChannel(name: string): Channel { const c: Channel = { id: `c_${newId()}`, name, about: '', kit: structuredClone(KIT), ideas: [], createdAt: Date.now() }; useChannels.setState((s) => ({ channels: [...s.channels, c] })); openChannel(c.id); keep(); return c; }
+export function addChannel(name: string): Channel { const c: Channel = { id: `c_${newId()}`, name, about: '', kit: fullKit(prefs.get<Partial<Kit>>('kit', withFormat(KIT, 'what-if'))), ideas: [], createdAt: Date.now() }; useChannels.setState((s) => ({ channels: [...s.channels, c] })); openChannel(c.id); keep(); return c; }
 export function patchChannel(id: string, p: Partial<Channel>) { useChannels.setState((s) => ({ channels: s.channels.map((c) => (c.id === id ? { ...c, ...p } : c)) })); keep(); }
 export function removeChannel(id: string) { useChannels.setState((s) => { const channels = s.channels.filter((c) => c.id !== id); return { channels, open: s.open === id ? channels[0]?.id ?? null : s.open }; }); keep(); }
 
@@ -76,7 +77,7 @@ async function work() {
         if (!film) {
           if (!channel) throw new Error('This channel no longer exists.');
           patch(o.id, { stage: 'making' });
-          const { assets } = useLibrary.getState(), mine = shuffled(assets.some(mineToo) ? assets.filter(mineToo).map((a) => `asset:${a.id}`) : SAMPLES.filter((s) => !s.set).map((s) => `sample:${s.id}`)), made = await makeStory({ story: o.idea.story, brief: { ...(o.idea.script ? { verbatim: true } : {}), topic: o.idea.script ? o.idea.script : o.idea.hook ? `${o.idea.title}\nA possible first line: ${o.idea.hook}` : o.idea.title, seconds: channel.kit.seconds, channel: channel.about || undefined }, kit: { ...channel.kit, pictures: sourceOf(channel.kit) }, mine, channel: channel.id, signal, onStep: (step) => patch(o.id, { step }) });
+          const { assets } = useLibrary.getState(), mine = shuffled(assets.some(mineToo) ? assets.filter(mineToo).map((a) => `asset:${a.id}`) : SHELF.map((s) => `sample:${s.id}`)), made = await makeStory({ story: o.idea.story, brief: { ...(o.idea.script ? { verbatim: true } : {}), topic: o.idea.script ? o.idea.script : o.idea.hook ? `${o.idea.title}\nA possible first line: ${o.idea.hook}` : o.idea.title, seconds: channel.kit.seconds, channel: channel.about || undefined }, kit: { ...channel.kit, pictures: sourceOf(channel.kit) }, mine, channel: channel.id, signal, onStep: (step) => patch(o.id, { step }) });
           film = made.film; await storeFilm(film); patch(o.id, { film: film.id });
         }
         patch(o.id, { stage: 'speaking' });

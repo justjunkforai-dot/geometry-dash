@@ -17,7 +17,7 @@ export type SceneState =
 interface Stored { photo: Blob; back: Blob; maps: Uint8Array; version: number }
 /** Raise when the geometry changes, so old scenes are worked out again. */
 const VERSION = 5;
-const KEEP = 9;
+const KEEP = matchMedia('(pointer: coarse)').matches ? 6 : 9;
 
 export const useScenes = create<{ scenes: Record<string, SceneState> }>(() => ({ scenes: {} }));
 const pending = new Map<string, Promise<Scene>>();

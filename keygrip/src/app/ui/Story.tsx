@@ -23,8 +23,8 @@ export function StoryMaker({ pictures, picks, onMake }: { pictures: string[]; /*
   const go = async () => {
     const stop = new AbortController(); setRun({ stop, step: null });
     try {
-      const { film, missing } = await makeStory({ brief, story: chat ? pasted! : undefined, writer: who?.id === 'chat' ? undefined : who?.id, kit: { ...kit, pictures: from }, mine: pictures, channel: chosen?.id, signal: stop.signal, onStep: (step) => setRun((r) => r && { ...r, step }) });
-      onMake(Promise.resolve(film)); if (missing) toast(missing === 1 ? 'One line had no picture of its own, so it shares its neighbour\u2019s.' : `${missing} lines had no picture of their own, so they share their neighbours\u2019.`);
+      const { film, missing, why } = await makeStory({ brief, story: chat ? pasted! : undefined, writer: who?.id === 'chat' ? undefined : who?.id, kit: { ...kit, pictures: from }, mine: pictures, channel: chosen?.id, signal: stop.signal, onStep: (step) => setRun((r) => r && { ...r, step }) });
+      onMake(Promise.resolve(film)); if (missing) { toast(`${why ? `${why} ` : ''}${missing === film.shots.length ? 'The film uses stand-in pictures for now.' : missing === 1 ? 'One line has a stand-in picture for now.' : `${missing} lines have stand-in pictures for now.`}`, { for: 9000 }); ui({ panel: 'script', script: 'lines' }); }
     } catch (e) { problem(e); } finally { setRun(null); }
   };
   return (

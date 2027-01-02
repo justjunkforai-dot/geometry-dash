@@ -39,9 +39,10 @@ export async function chromeWriter(): Promise<'ready' | 'download' | null> {
 }
 export async function askChrome(system: string, prompt: string, schema: object, signal?: AbortSignal, onDownload?: (share: number) => void): Promise<string> {
   const model = chrome(); if (!model) throw new Error('This browser has no built-in model. Use a current desktop Chrome, or another way to write.');
-  const session = await model.create({ ...ENGLISH, initialPrompts: [{ role: 'system', content: system }], signal, monitor: (m: EventTarget) => m.addEventListener('downloadprogress', (e) => onDownload?.((e as Event & { loaded: number }).loaded)) });
-  try { return await session.prompt(prompt, { signal, responseConstraint: schema }); } catch (e) {
-    if ((e as Error)?.name === 'QuotaExceededError') throw new Error('That is too long for the model in Chrome. Ask for a shorter video, or use another way to write.');
-    throw e;
-  } finally { session.destroy(); }
+  const say = (e: unknown): never => {
+    if (e instanceof DOMException && e.name === 'AbortError') throw e;
+    throw new Error((e as Error)?.name === 'QuotaExceededError' ? 'That is too long for the model in Chrome. Ask for a shorter video, or use another way to write.' : 'The model in Chrome did not answer. Use another way to write, such as any chat.');
+  };
+  const session = await model.create({ ...ENGLISH, initialPrompts: [{ role: 'system', content: system }], signal, monitor: (m: EventTarget) => m.addEventListener('downloadprogress', (e) => onDownload?.((e as Event & { loaded: number }).loaded)) }).catch(say);
+  try { return await session.prompt(prompt, { signal, responseConstraint: schema }).catch(say); } finally { session.destroy(); }
 }

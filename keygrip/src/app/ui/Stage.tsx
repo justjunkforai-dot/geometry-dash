@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
-import { attach, now, onTime, pause, resize, toggle, usePlayer } from '../play/player.ts';
+import { attach, now, onTime, pause, resize, seek, setSound, toggle, usePlayer } from '../play/player.ts';
 import { filmAspect } from '../play/frame.ts';
 import { assetOf, useLibrary } from '../state/library.ts';
 import { currentShot, patchShot, useFilm, useShot } from '../state/film.ts';
@@ -15,7 +15,7 @@ import { FileButton, takeFiles, useAssetUrl } from './Pictures.tsx';
 
 export function Stage() {
   const area = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), [size, setSize] = useState({ w: 0, h: 0 });
-  const film = useFilm((s) => s.film), shot = useShot(), state = useScenes((s) => (shot && !shot.clip ? s.scenes[shot.source] : undefined)), { shown, playing } = usePlayer(), aiming = useUi((s) => s.aiming);
+  const film = useFilm((s) => s.film), shot = useShot(), state = useScenes((s) => (shot && !shot.clip ? s.scenes[shot.source] : undefined)), { shown, playing } = usePlayer(), aiming = useUi((s) => s.aiming), muted = useUi((s) => !s.sound), first = useFilm((s) => s.untouched) && muted && film.shots.some((s) => s.line);
   useLibrary((s) => s.assets.length);
   const aspect = filmAspect(film);
   useEffect(() => attach(canvas.current!), []);
@@ -31,6 +31,7 @@ export function Stage() {
         {busy && shot && <Developing source={shot.source} text={STAGE_TEXT[busy.stage]} value={overall(busy.stage, busy.value)} />}
         {failed && shot && <div className="stage-note" role="alert"><strong>This picture did not work</strong><p>{failed}</p><div className="row"><Button icon="retry" onClick={() => void retry(shot.source).catch(() => {})}>Try again</Button><Button onClick={() => ui({ panel: 'pictures' })}>Choose another</Button></div></div>}
         {shot && !failed && aspect < 0.8 && <SafeZone />}{shot && !busy && !failed && <><Aim /><TitleHandles w={size.w} h={size.h} /><CaptionHandle h={size.h} /></>}
+        {first && shown && !busy && !aiming && <Button kind="primary" icon="sound" className="stage-sound" onClick={() => { seek(0); void setSound(true); }}>Play with sound</Button>}
         {!playing && shown && !busy && !aiming && <span className="stage-play" aria-hidden="true"><Icon name="play" size={34} /></span>}
       </div>
       {empty && <div className="stage-empty"><strong>Start with a photo</strong><p>Keygrip works out how deep it is, then lets a camera move through it.</p><FileButton onFiles={(f) => void takeFiles(f)}>Add photos or videos</FileButton></div>}

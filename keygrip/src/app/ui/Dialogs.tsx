@@ -6,7 +6,9 @@ import { newFilm, layout } from '../../engine/film.ts';
 import { prefs } from '../state/db.ts';
 import { problem, toast, ui, useUi } from '../state/ui.ts';
 import { sampleUrl } from '../state/samples.ts';
-import { play } from '../play/player.ts';
+import { play, playWhenSpoken } from '../play/player.ts';
+import { EXAMPLES } from '../examples.ts';
+import { makeExample } from '../story.ts';
 import { Button, DialogBox, seconds } from './controls.tsx';
 import { Thumb } from './Pictures.tsx';
 import type { Film } from '../../engine/types.ts';
@@ -29,8 +31,9 @@ export function FilmsDialog() {
       {films.length ? <ul className="films">{films.map((f) => (
         <li key={f.id} data-on={f.id === current || undefined}><button type="button" onClick={() => open(f)}>{cover(f)}<span><b>{f.name}</b><small>{f.shots.length === 1 ? '1 shot' : `${f.shots.length} shots`}, {seconds(layout(f).total)}, {new Date(f.updatedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</small></span></button>
           <Button kind="quiet" icon="copy" aria-label={`Duplicate ${f.name}`} title="Duplicate" onClick={() => open(copyOf(f))} />
-          <Button kind="quiet" icon="trash" aria-label={`Delete ${f.name}`} title="Delete" onClick={() => void deleteFilm(f.id).then(() => { if (f.id === current) { const s = starter(); openFilm(s); play(); } toast(`Deleted "${f.name}".`, { action: { label: 'Undo', run: () => openFilm(f, false) } }); }, problem)} /></li>
+          <Button kind="quiet" icon="trash" aria-label={`Delete ${f.name}`} title="Delete" onClick={() => void deleteFilm(f.id).then(() => { if (f.id === current) void starter().then((s) => { openFilm(s); play(); }); toast(`Deleted "${f.name}".`, { action: { label: 'Undo', run: () => openFilm(f, false) } }); }, problem)} /></li>
       ))}</ul> : <div className="empty"><strong>No saved films yet</strong><p>A film saves itself as soon as you change something.</p></div>}
+      <section className="examples"><h3>Examples</h3><ul className="films">{EXAMPLES.map((e) => <li key={e.id}><button type="button" onClick={() => void makeExample(e.id).then((f) => { openFilm(f); close(); ui({ view: 'studio', panel: 'script', script: 'lines', loop: 'film', join: null }); playWhenSpoken(); }, problem)}><span className="thumb"><img src={sampleUrl(e.shots[0].source.slice(7))} alt="" /></span><span><b>{e.label}</b><small>{e.story.lines.length} shots with voice, captions and music. Open it and change anything.</small></span></button></li>)}</ul></section>
     </DialogBox>
   );
 }

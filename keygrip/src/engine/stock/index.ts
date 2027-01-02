@@ -4,7 +4,7 @@
  */
 import type { StockPicture, StockSource } from '../types.ts';
 import { commons } from './commons.ts';
-import { LONGEST, MIN_SIDE, plainHttps, SHORTEST, type Found, type GetJson, type Kind, type Library, type Shape } from './common.ts';
+import { at, LONGEST, MIN_SIDE, plainHttps, SHORTEST, text, type Found, type GetJson, type Kind, type Library, type Shape } from './common.ts';
 import { nasa } from './nasa.ts';
 import { openverse } from './openverse.ts';
 import { pexels } from './pexels.ts';
@@ -61,7 +61,10 @@ async function ask(source: StockSource, address: string, getJson: GetJson, optio
   if ((resting.get(source) ?? 0) > Date.now()) throw busy();
   const timeout = AbortSignal.timeout(TIMEOUT), signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   try {
-    return await getJson(address, { signal, ...(key ? { headers: { authorization: key } } : {}) });
+    const body = await getJson(address, { signal, ...(key ? { headers: { authorization: key } } : {}) }), refusal = text(at(body, 'error', 'code'));
+    // Wikimedia reports trouble inside an answer that looks fine from outside.
+    if (refusal) throw Object.assign(new Error(refusal), { status: /limit|lag|busy|throttl/i.test(refusal) ? 429 : 502 });
+    return body;
   } catch (error) {
     if (options.signal?.aborted) throw new StockError(499, 'The request was cancelled.');
     if (error instanceof StockError) throw error;

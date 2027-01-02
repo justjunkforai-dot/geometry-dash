@@ -131,6 +131,13 @@ describe('the same search in a web page', () => {
     await expect(fileFor({ source: 'pexels', id: '1' }, getJson)).rejects.toThrow(/needs an API key/);
     await expect(fileFor({ source: 'commons', id: '../1' }, getJson)).rejects.toThrow(/not a picture id/);
   });
+  it('notices when Wikimedia reports trouble inside a good answer', async () => {
+    const { getJson } = page((url) => (url.hostname === 'commons.wikimedia.org' ? { error: { code: 'ratelimited', info: 'You have exceeded your rate limit.' } } : { results: [] }));
+    const { pictures, notes } = await searchStock({ q: 'moon' }, getJson, { memory: newMemory() });
+    expect(pictures).toEqual([]);
+    expect(notes).toEqual(['Wikimedia Commons is getting too many requests right now. Try again in a few minutes.']);
+  });
+
 
   it('stops waiting when the person has moved on', async () => {
     const stop = new AbortController(), search = searchStock({ q: 'cave' }, () => new Promise(() => {}), { signal: stop.signal, memory: newMemory() });

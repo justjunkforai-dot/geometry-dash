@@ -1,11 +1,11 @@
 import { create } from 'zustand';
-import { newFilm } from '../../engine/film.ts';
 import type { Film, Project } from '../../engine/types.ts';
 import { newId } from '../../engine/shot.ts';
+import { EXAMPLES } from '../examples.ts';
 import { db, prefs } from './db.ts';
-import { blankShot, openFilm, readFilm, useFilm } from './film.ts';
+import { openFilm, readFilm, useFilm } from './film.ts';
 import { api, useLibrary } from './library.ts';
-import { problem } from './ui.ts';
+import { problem, ui } from './ui.ts';
 
 /** Films save themselves a moment after every change: to the server when there is one, otherwise in the browser. */
 export const useFilms = create<{ films: Film[]; saved: 'yes' | 'waiting' | 'no' }>(() => ({ films: [], saved: 'yes' }));
@@ -35,14 +35,14 @@ export async function deleteFilm(id: string) {
 }
 export const copyOf = (f: Film): Film => { const ids = new Map(f.shots.map((s) => [s.id, newId()])); return { ...structuredClone(f), id: newId(), name: `${f.name} copy`, shots: f.shots.map((s) => ({ ...structuredClone(s), id: ids.get(s.id)! })), joins: Object.fromEntries(Object.entries(f.joins).map(([k, v]) => [ids.get(k) ?? k, v])), updatedAt: Date.now() }; };
 
-/** What a new visitor sees first: a finished shot that is already moving. */
-export function starter(): Film { const s = blankShot('sample:highland'); return { ...newFilm(), shots: [{ ...s, moves: [{ id: 'arc-left', amount: 1 }], duration: 5, seed: 7 }] }; }
+/** What a new visitor sees first: a finished film that is already playing. */
+export async function starter(): Promise<Film> { return (await import('../story.ts')).makeExample(EXAMPLES[0].id); }
 
 export async function startFilms() {
   let films: Film[] = [];
   try { films = await loadFilms(); } catch (e) { problem(e); }
   const last = films.find((f) => f.id === prefs.get('film', '')) ?? films[0];
-  if (last?.shots.length) openFilm(last); else { const f = starter(); useFilm.setState({ film: f, shotId: f.shots[0].id, past: [], future: [], untouched: true }); }
+  if (last?.shots.length) openFilm(last); else { const f = await starter(); ui({ panel: 'script', script: 'lines', loop: 'film' }); useFilm.setState({ film: f, shotId: f.shots[0].id, past: [], future: [], untouched: true }); }
   let timer = 0;
   useFilm.subscribe((s, old) => {
     if (s.film === old.film || s.untouched) return;

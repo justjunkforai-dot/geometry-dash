@@ -7,7 +7,9 @@ import { createServer } from 'vite';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), { chromium } = createRequire(import.meta.url)('playwright');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+let chromium;
+for (const from of [import.meta.url, '/opt/']) try { ({ chromium } = createRequire(from)('playwright')); break; } catch { /* the next place may have it */ }
 const job = JSON.parse(await readFile(process.argv[2], 'utf8')), out = resolve(job.out ?? join(root, 'test-output'));
 await mkdir(out, { recursive: true });
 const server = await createServer({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'error', server: { port: 0, hmr: false, watch: null, fs: { strict: false } } });

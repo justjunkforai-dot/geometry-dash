@@ -28,8 +28,8 @@ export async function swapSource(source: string) {
   const shot = currentShot(useFilm.getState());
   if (!shot) return addShots([await shotFrom(source)]);
   const next = await shotFrom(source);
-  if (next.clip || shot.clip) { patchShot({ ...next, id: shot.id, look: shot.look, adjust: shot.adjust, titles: shot.titles }); return; }
-  patchShot({ source, focus: { ...UNAIMED } });
+  if (next.clip || shot.clip) { patchShot({ ...next, id: shot.id, look: shot.look, adjust: shot.adjust, titles: shot.titles, line: shot.line, pause: shot.pause, brief: shot.brief, standIn: undefined }); return; }
+  patchShot({ source, standIn: undefined, focus: { ...UNAIMED } });
 }
 
 const OPENERS = ['dolly-in', 'arc-left', 'truck-right', 'crane-up', 'arc-right', 'dolly-out'];
