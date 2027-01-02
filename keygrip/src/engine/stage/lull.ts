@@ -11,7 +11,7 @@ import { Space } from './space.ts';
 import { ballGeo } from './kit.ts';
 import { fishGeo, LampLights, town } from './town.ts';
 import { Umbrella } from './umbrella.ts';
-import { AFTER, blend, STORM, type Moment, type Mood, type World } from './world.ts';
+import { AFTER, blend, STORM, type Light, type Moment, type Mood, type World } from './world.ts';
 
 export const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
 /** A pose with a person attached: where, which way, what they do and how they look while doing it. */
@@ -59,7 +59,9 @@ export class Lull {
   /** Hangs the tag on somebody. */
   tagged(o: Mesh, t = 9, k = 1) { const g = this.tag; g.visible = true; g.scale.setScalar(k); o.updateMatrixWorld(true); g.position.copy(V(0.42, -0.72, 0.55).applyMatrix4(o.matrixWorld)); g.rotation.set(0, Math.PI + 0.1, Math.sin(t * 5.2) * 0.5 * Math.exp(-t * 0.9) + Math.sin(t * 2.1) * 0.05); }
   strike(i: number, k: number) { const b = this.bolts[i]; b.visible = k > 0.01; (b.userData.power as { value: number }).value = k; }
-  moment(eye: Vector3, at: Vector3, fov: number, mood: Mood, o: Partial<Moment> & { lens?: number; focus?: number; roll?: number } = {}): Moment { const { lens, focus, roll, ...rest } = o; return { aim: { eye, at, fov, lens: lens ?? 0, focus, roll: roll ?? 0 } as Moment['aim'], mood, ...rest }; }
+  moment(eye: Vector3, at: Vector3, fov: number, mood: Mood, o: Partial<Moment> & { lens?: number; focus?: number; roll?: number } = {}): Moment { const { lens, focus, roll, ...rest } = o; if (rest.lights?.length === 1) rest.lights = this.portrait(rest.lights[0], eye, at, mood.clear); return { aim: { eye, at, fov, lens: lens ?? 0, focus, roll: roll ?? 0 } as Moment['aim'], mood, ...rest }; }
+  /** By day one light in front is not enough: the eyes need light from below the hair, and two lights from behind, one warm and one cool, cut the figure out of the street. */
+  private portrait(key: Light, eye: Vector3, at: Vector3, clear: number): Light[] { const k = Math.max(0, clear * 2 - 1); if (!k) return [key]; const d = at.clone().sub(eye).setY(0).normalize(), side = V(-d.z, 0, d.x), rim = (x: number, colour: string, power: number): Light => ({ at: at.clone().addScaledVector(d, 1.15).addScaledVector(side, x).setY(at.y + 0.7), colour, power: power * k }); return [{ ...key, at: key.at.clone().setY(key.at.y - 0.35 * k), colour: '#ffe9d2', power: key.power * (1 + 1.1 * k) }, rim(1.05, '#9fd0ff', 12), rim(-1.05, '#ffd39a', 12)]; }
 }
 /** LOST & FOUND, and a number. */
 function paperTag(): Group {

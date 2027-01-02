@@ -9,13 +9,14 @@ export interface Mood {
   clear: number; sun: [number, number, number]; sunColour: string; sunPower: number; skyColour: string; skyPower: number; fog: string; thick: number; low: number; halo: number; wet: number; lamps: number; amb: number; grade: Partial<Grade>;
 }
 export const STORM: Mood = { clear: 0, sun: [-0.42, 0.72, -0.5], sunColour: '#b9d6f2', sunPower: 1.25, skyColour: '#86a6c4', skyPower: 1.0, fog: '#1b2a35', thick: 0.021, low: 0.035, halo: 0.12, wet: 1, lamps: 1, amb: 0.5, grade: { exposure: 1.75, contrast: 1.12, saturation: 1.12, shadow: [0.84, 1, 1.14], light: [1.05, 1, 0.94], bloom: 0.24 } };
-export const AFTER: Mood = { clear: 1, sun: [-0.62, 0.42, -0.66], sunColour: '#ffd3a0', sunPower: 4.6, skyColour: '#a9cdf5', skyPower: 1.15, fog: '#c99f86', thick: 0.0085, low: 0.06, halo: 0.5, wet: 0.75, lamps: 0.12, amb: 0.45, grade: { exposure: 1.02, contrast: 1.1, saturation: 1.14, shadow: [0.95, 0.99, 1.07], light: [1.05, 1, 0.94], bloom: 0.2 } };
+export const AFTER: Mood = { clear: 1, sun: [-0.62, 0.42, -0.66], sunColour: '#ffd3a0', sunPower: 4.6, skyColour: '#a9cdf5', skyPower: 1.15, fog: '#c99f86', thick: 0.0085, low: 0.06, halo: 0.5, wet: 0.75, lamps: 0.12, amb: 0.45, grade: { exposure: 1.12, contrast: 1.1, saturation: 1.16, shadow: [0.95, 0.99, 1.07], light: [1.05, 1, 0.94], bloom: 0.2 } };
 const mixHex = (a: string, b: string, k: number) => `#${new Color(a).lerp(new Color(b), k).getHexString()}`, mixN = (a: number, b: number, k: number) => a + (b - a) * k;
 export function blend(a: Mood, b: Mood, k: number): Mood { const o = { ...a } as unknown as Record<string, unknown>; for (const q in a) { const x = (a as never)[q] as unknown, y = (b as never)[q] as unknown; o[q] = typeof x === 'number' ? mixN(x, y as number, k) : typeof x === 'string' ? mixHex(x, y as string, k) : Array.isArray(x) ? x.map((v: number, i) => mixN(v, (y as number[])[i], k)) : q === 'grade' ? grades(a.grade, b.grade, k) : x; } return o as unknown as Mood; }
 const grades = (a: Partial<Grade>, b: Partial<Grade>, k: number): Partial<Grade> => { const o: Record<string, unknown> = {}; for (const q of new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof Grade>) { const x = a[q] ?? GRADE[q] ?? 0, y = b[q] ?? GRADE[q] ?? 0; o[q] = Array.isArray(x) ? x.map((v, i) => mixN(v, (y as number[])[i], k)) : mixN(x as number, y as number, k); } return o; };
 
 /** What a moment of a film asks of the world. */
-export interface Moment { aim: Aim; mood: Mood; /** What the two shadow lights look at, and how far around it. */ about?: Vector3; reach?: number; flash?: number; grade?: Partial<Grade>; /** Small lights for the people in front. */ lights?: { at: Vector3; colour: string; power: number }[] }
+export interface Moment { aim: Aim; mood: Mood; /** What the two shadow lights look at, and how far around it. */ about?: Vector3; reach?: number; flash?: number; grade?: Partial<Grade>; /** Small lights for the people in front. */ lights?: Light[] }
+export interface Light { at: Vector3; colour: string; power: number }
 export interface Output { w: number; h: number; samples: number; fps: number; /** 180 degrees is the film standard. */ shutter?: number; msaa?: number }
 
 /** Renderer, lights and sky. What stands in it is up to the film. */

@@ -1,1 +1,5 @@
-<!doctype html><meta charset="utf-8"><title>film</title><canvas></canvas><script type="module" src="./film.ts"></script>
+<!doctype html><meta charset="utf-8"><title>film</title><canvas></canvas><script type="module">
+import '@fontsource-variable/archivo/standard.css'; import '@fontsource-variable/newsreader/wght.css'; import '@fontsource-variable/newsreader/wght-italic.css';
+await Promise.all(['900 90px "Archivo Variable"', '560 90px "Newsreader Variable"', 'italic 700 90px "Newsreader Variable"'].map((f) => document.fonts.load(f, 'Aa’…')));
+await import('./film.ts');
+</script>

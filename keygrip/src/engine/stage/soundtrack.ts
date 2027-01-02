@@ -1,0 +1,22 @@
+import { material, type Channels } from '../sound/material.ts';
+import { CEILING, limit } from '../sound/limiter.ts';
+import { foley } from '../sound/foley.ts';
+import { random, seedFor } from '../sound/random.ts';
+import { renderScore, type Cue } from '../sound/score.ts';
+import { duckPoints, levelAt, master, type Span } from '../sound/voice.ts';
+import { lengthOf, lines, starts, type Film, type Said, type Who } from './film.ts';
+
+const LOUD: Partial<Record<Who, number>> = { storm: 1.1, tiny: 0.85, rook: 1.06 }, WET: Partial<Record<Who, number>> = { storm: 0.3, tiny: 0.05, rook: 0.07, caller: 0.35, crowd: 0.3 };
+/** Everything a film sounds like: voices, the sounds of each shot, and music that steps back for both. */
+export async function soundtrack(film: Film, voices: Record<string, Float32Array>, said: Record<string, Said>, o: { only?: 'voice' | 'foley' | 'music' } = {}): Promise<Channels> {
+  const RATE = 48000, length = lengthOf(film), ctx = new OfflineAudioContext(2, Math.ceil(length * RATE), RATE), hall = ctx.createConvolver(), wet = ctx.createGain(), sum = ctx.createGain(); hall.buffer = material(ctx).reverb; wet.gain.value = 0.9; hall.connect(wet).connect(sum); sum.connect(ctx.destination);
+  const bus = (name: 'voice' | 'foley' | 'music') => { const g = ctx.createGain(), s = ctx.createGain(); if (!o.only || o.only === name) { g.connect(sum); s.connect(hall); } return { g, s }; }, talk = bus('voice'), noise = bus('foley'), music = bus('music');
+  const put = (to: { g: GainNode; s: GainNode }, c: readonly Float32Array[], at: number, gain: number, pan = 0, send = 0) => { const b = ctx.createBuffer(c.length, Math.max(1, c[0].length), RATE); c.forEach((x, i) => b.copyToChannel(x as Float32Array<ArrayBuffer>, i)); const n = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner(); n.buffer = b; g.gain.value = gain; p.pan.value = pan; n.connect(g).connect(p); p.connect(to.g); if (send > 0) { const q = ctx.createGain(); q.gain.value = send; p.connect(q).connect(to.s); } n.start(Math.max(0, at)); };
+  const spans: Span[] = [], cues: Cue[] = [], all = starts(film);
+  for (const { shot, from } of all) { if (shot.mood) cues.push({ at: from, mood: shot.mood }); for (const l of lines(shot)) { const v = voices[l.id]; if (!v) continue; put(talk, [v], from + l.at, 0.9 * (LOUD[l.who] ?? 1), 0, WET[l.who] ?? 0.05); spans.push([from + l.at, from + l.at + (said[l.id]?.d ?? v.length / RATE)]); } (shot.sound ?? []).forEach((h, i) => put(noise, foley(h.id, RATE, random(seedFor(film.seed + i, shot.id + h.id)), h), from + h.at, h.gain ?? 1, h.pan, h.send ?? 0.12)); }
+  // Words come first, then what happens, then the music.
+  const points = (g: GainNode, low: number, high: number) => { const p = duckPoints(spans, low / high); g.gain.setValueAtTime(levelAt(p, 0) * high, 0); for (const [t, v] of p) if (t > 0 && t < length) g.gain.linearRampToValueAtTime(v * high, t); };
+  if (spans.length) { points(noise.g, 0.34, 0.5); points(music.g, 0.5, 1.25); }
+  if (!o.only || o.only === 'music') { const s = await renderScore(film.score, length, film.seed, RATE, cues.length ? cues : undefined); const n = ctx.createBufferSource(); n.buffer = s; n.connect(music.g); n.start(); }
+  const b = await ctx.startRendering(), out: Channels = [b.getChannelData(0), b.getChannelData(1)]; if (!o.only) master(out, RATE, () => limit(out, RATE, CEILING)); return out;
+}

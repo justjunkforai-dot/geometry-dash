@@ -1,12 +1,13 @@
 import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, Euler, Group, Matrix4, Mesh, Quaternion, SphereGeometry, Vector3, type Material } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loft, type Ring } from './shape.ts';
 
 /** Everything that stands still is poured into one mesh for each material. That keeps a whole town at a handful of draw calls. */
 export interface Turn { rx?: number; ry?: number; rz?: number; /** Radius of the edges. */ r?: number }
 const shapes = new Map<string, BufferGeometry>();
-export const plain = (g: BufferGeometry) => { const o = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(o.attributes)) if (!['position', 'normal', 'uv'].includes(k)) o.deleteAttribute(k); o.morphAttributes = {}; o.clearGroups(); return o; };
+/** Only what every material needs, with shared corners: a corner that is worked out once instead of six times is most of the speed of a town. */
+export const plain = (g: BufferGeometry) => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); g.morphAttributes = {}; g.clearGroups(); return g.index ? g : mergeVertices(g, 1e-5); };
 /** Lays the texture on from the side a surface faces, in metres. */
 export function wrap(g: BufferGeometry): BufferGeometry { const p = g.getAttribute('position'), n = g.getAttribute('normal'), uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { const x = Math.abs(n.getX(i)), y = Math.abs(n.getY(i)), z = Math.abs(n.getZ(i)), [a, b] = y > x && y > z ? [p.getX(i), p.getZ(i)] : x > z ? [p.getZ(i), p.getY(i)] : [p.getX(i), p.getY(i)]; uv[i * 2] = a; uv[i * 2 + 1] = b; } g.setAttribute('uv', new BufferAttribute(uv, 2)); return g; }
 export const boxGeo = (w: number, h: number, d: number, r = 0.03) => { const q = Math.min(r, w * 0.49, h * 0.49, d * 0.49), key = `b${[w, h, d, q].map((v) => v.toFixed(3)).join()}`; let g = shapes.get(key); if (!g) { g = wrap(plain(q < 0.0135 ? new BoxGeometry(w, h, d) : new RoundedBoxGeometry(w, h, d, 1, q))); shapes.set(key, g); } return g; };
