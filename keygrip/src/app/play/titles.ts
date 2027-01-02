@@ -1,4 +1,5 @@
 import type { Title, TitleStyle } from '../../engine/types.ts';
+import { stackOf } from '../../engine/cards.ts';
 import { clamp } from '../../engine/math.ts';
 import { CAPTION_FONTS } from './captions.ts';
 
@@ -7,6 +8,7 @@ export const TITLE_STYLES: { id: TitleStyle; label: string; hint: string }[] = [
   { id: 'wide', label: 'Wide', hint: 'Opening credits' },
   { id: 'plain', label: 'Plain', hint: 'Says it and steps back' },
   { id: 'stamp', label: 'Stamp', hint: 'Fills the frame' },
+  { id: 'stack', label: 'Stack', hint: 'Every line as wide as the rest' },
   { id: 'caption', label: 'Caption', hint: 'Subtitles on a plate' },
 ];
 const FACE = '"Archivo Variable", "Archivo", "Helvetica Neue", Arial, sans-serif';
@@ -14,6 +16,7 @@ const FONT: Record<TitleStyle, { font: (px: number) => string; track: number; le
   wide: { font: (px) => `600 expanded ${px}px ${FACE}`, track: 0.02, lead: 1.1, size: 0.075 },
   plain: { font: (px) => `500 normal ${px}px ${FACE}`, track: -0.01, lead: 1.15, size: 0.06 },
   stamp: { font: (px) => `900 condensed ${px}px ${FACE}`, track: -0.02, lead: 0.86, size: 0.2 },
+  stack: { font: (px) => `900 condensed ${px}px ${FACE}`, track: -0.015, lead: 0.8, size: 0.2 },
   caption: { font: (px) => `600 normal ${px}px ${FACE}`, track: 0, lead: 1.25, size: 0.036 },
 };
 export const IN = 0.5, OUT = 0.35;
@@ -21,7 +24,7 @@ export const IN = 0.5, OUT = 0.35;
 /** 0 hidden, 1 fully there. `rise` is the way in, `fall` the way out. */
 export function presenceOf(t: Title, seconds: number): { rise: number; fall: number } {
   const ease = (v: number) => 1 - Math.pow(1 - clamp(v), 3);
-  return { rise: seconds < t.start ? 0 : ease((seconds - t.start) / Math.min(IN, Math.max(0.05, (t.end - t.start) / 2))), fall: seconds > t.end ? 0 : clamp((t.end - seconds) / Math.min(OUT, Math.max(0.05, (t.end - t.start) / 2))) };
+  return { rise: seconds < t.start ? 0 : ease((seconds - t.start) / Math.min(t.style === 'stamp' || t.style === 'stack' ? 0.24 : IN, Math.max(0.05, (t.end - t.start) / 2))), fall: seconds > t.end ? 0 : clamp((t.end - seconds) / Math.min(t.style === 'stack' ? 0.14 : OUT, Math.max(0.05, (t.end - t.start) / 2))) };
 }
 
 export interface Box { x: number; y: number; w: number; h: number }
@@ -29,6 +32,7 @@ export interface Box { x: number; y: number; w: number; h: number }
 /** Draws one title and returns where it ended up, for hit testing. */
 export function drawTitle(g: Ctx, t: Title, w: number, h: number, rise = 1, fall = 1): Box {
   const spec = FONT[t.style], short = Math.sqrt(w * h) * 0.75, px = Math.max(6, spec.size * t.size * short), lines = t.text.split('\n'), alpha = Math.min(rise * 1.4, 1) * fall;
+  if (t.style === 'stack') return drawStack(g, t, w, h, rise, fall);
   g.save();
   g.font = spec.font(px);
   if ('letterSpacing' in g) (g as { letterSpacing: string }).letterSpacing = `${(spec.track * px + (t.style === 'wide' ? (1 - rise) * 0.14 * px : 0)).toFixed(2)}px`;
@@ -59,6 +63,22 @@ export function drawTitle(g: Ctx, t: Title, w: number, h: number, rise = 1, fall
   }
   g.restore();
   return box;
+}
+
+/** Lines of one width, each rising from behind its own baseline a moment after the one above. */
+function drawStack(g: Ctx, t: Title, w: number, h: number, rise: number, fall: number): Box {
+  const { font, track } = FONT.stack, tracking = 'letterSpacing' in g, space = (px: number) => { if (tracking) (g as { letterSpacing: string }).letterSpacing = `${(track * px).toFixed(2)}px`; };
+  g.save(); g.font = font(100); space(100);
+  const s = stackOf(t.text, w, h, t.size, (l) => g.measureText(l).width / 100), cx = t.x * w, cy = t.y * h, n = s.lines.length, step = 0.16, box = { x: cx - s.w / 2, y: cy - s.h / 2, w: s.w, h: s.h };
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.globalAlpha = fall; g.fillStyle = t.color;
+  for (const [i, l] of s.lines.entries()) {
+    const up = clamp((rise - i * step) / (1 - step * (n - 1))), base = cy + l.y + l.px * 0.345; if (up <= 0) continue;
+    g.save(); g.font = font(l.px); space(l.px);
+    // A soft shade keeps the word readable on a bright sky, even where it stands behind something.
+    g.beginPath(); g.rect(0, base - l.px * 1.5, w, l.px * (up < 1 ? 1.52 : 2.5)); g.clip(); g.shadowColor = `rgba(0,0,0,${t.behind ? 0.5 : 0.55})`; g.shadowBlur = Math.min(l.px * 0.22, h * 0.03);
+    g.fillText(l.text, cx, base + (1 - up) * l.px * 0.8); g.restore();
+  }
+  g.restore(); return box;
 }
 
 /** Titles on top of the picture, drawn straight onto the output. */

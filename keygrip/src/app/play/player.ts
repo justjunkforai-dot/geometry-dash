@@ -139,7 +139,7 @@ function adapt(ms: number) {
 export function startPlayer() {
   keepInMemory(() => new Set(useFilm.getState().film.shots.filter((s) => !s.clip).map((s) => s.source)));
   const load = () => { for (const s of useFilm.getState().film.shots) if (!s.clip && !useScenes.getState().scenes[s.source]) void ensure(s.source).catch(() => {}); };
-  const aim = () => settleFocus((source) => peek(source)?.subject ?? null);
+  const aim = () => settleFocus(peek, filmAspect);
   useFilm.subscribe((s, old) => {
     if (s.film !== old.film) {
       aim();

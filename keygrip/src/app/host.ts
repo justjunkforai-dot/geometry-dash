@@ -26,3 +26,22 @@ export async function saveFile(blob: Blob, filename: string): Promise<boolean> {
   return true;
 }
 export const fileName = (name: string, ext: string) => `${(name || 'keygrip').normalize('NFKD').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'keygrip'}.${ext}`;
+
+/* ---- The small language model that ships inside desktop Chrome: free, private, nothing to install. ---- */
+
+interface ChromeSession { prompt(text: string, o?: { signal?: AbortSignal; responseConstraint?: object }): Promise<string>; destroy(): void }
+interface ChromeModel { availability(o: object): Promise<string>; create(o: object): Promise<ChromeSession> }
+const chrome = () => (globalThis as { LanguageModel?: ChromeModel }).LanguageModel;
+const ENGLISH = { expectedInputs: [{ type: 'text', languages: ['en'] }], expectedOutputs: [{ type: 'text', languages: ['en'] }] };
+/** 'ready', 'download' when Chrome has to fetch it first, or null when this browser has none. */
+export async function chromeWriter(): Promise<'ready' | 'download' | null> {
+  try { const a = await chrome()?.availability(ENGLISH); return a === 'available' ? 'ready' : a && a !== 'unavailable' ? 'download' : null; } catch { return null; }
+}
+export async function askChrome(system: string, prompt: string, schema: object, signal?: AbortSignal, onDownload?: (share: number) => void): Promise<string> {
+  const model = chrome(); if (!model) throw new Error('This browser has no built-in model. Use a current desktop Chrome, or another way to write.');
+  const session = await model.create({ ...ENGLISH, initialPrompts: [{ role: 'system', content: system }], signal, monitor: (m: EventTarget) => m.addEventListener('downloadprogress', (e) => onDownload?.((e as Event & { loaded: number }).loaded)) });
+  try { return await session.prompt(prompt, { signal, responseConstraint: schema }); } catch (e) {
+    if ((e as Error)?.name === 'QuotaExceededError') throw new Error('That is too long for the model in Chrome. Ask for a shorter video, or use another way to write.');
+    throw e;
+  } finally { session.destroy(); }
+}

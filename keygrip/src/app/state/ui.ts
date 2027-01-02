@@ -18,7 +18,7 @@ interface Ui {
   /** The focus point can be dragged on the picture. */
   aiming: boolean;
   /** Part of the Script panel that is open. */
-  script: 'lines' | 'voice' | 'captions';
+  script: 'lines' | 'voice' | 'captions' | 'energy';
   /** Shows which parts of a tall video the apps cover with their own buttons. */
   safe: boolean;
 }

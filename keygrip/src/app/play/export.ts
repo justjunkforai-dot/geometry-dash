@@ -2,7 +2,8 @@ import { encodeVideo, type EncodeResult, type ExportQuality } from '../../engine
 import { layout } from '../../engine/film.ts';
 import type { Film } from '../../engine/types.ts';
 import type { Quality } from '../../engine/gl/renderer.ts';
-import { ensure } from '../state/scenes.ts';
+import { aimed } from '../state/film.ts';
+import { ensure, peek } from '../state/scenes.ts';
 import { exactClips } from './clips.ts';
 import { drawFilm, filmAspect, QUALITY } from './frame.ts';
 import { mixFilm } from './sound.ts';
@@ -28,9 +29,10 @@ export async function exportFilm(o: ExportJob): Promise<EncodeResult> {
   suspend(true);
   let clips: Awaited<ReturnType<typeof exactClips>> | null = null;
   try {
-    const film = await speakFilm(o.film, (done, of) => { if (done < of) o.onStage(`Speaking line ${done + 1} of ${of}`); }, o.signal), lay = layout(film);
+    let film = await speakFilm(o.film, (done, of) => { if (done < of) o.onStage(`Speaking line ${done + 1} of ${of}`); }, o.signal); const lay = layout(film);
     o.onStage('Preparing pictures');
     await Promise.all([...new Set(film.shots.filter((s) => !s.clip).map((s) => s.source))].map(ensure));
+    film = aimed(film, peek, filmAspect(film));
     await fontReady();
     clips = await exactClips(film.shots);
     const reader = clips;

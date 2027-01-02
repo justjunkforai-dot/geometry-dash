@@ -12,16 +12,15 @@ import { pictureBlob, useLibrary } from '../state/library.ts';
 import { problem, toast, ui } from '../state/ui.ts';
 import { creditsOf, writePost } from '../story.ts';
 import { Button, DialogBox } from './controls.tsx';
+import { copyText as copy } from './copy.ts';
 import { useAssetUrl } from './Pictures.tsx';
-
-const copy = async (text: string, what: string) => { try { await navigator.clipboard.writeText(text); toast(`${what} copied.`); } catch { toast('The browser did not allow copying. Select the text and copy it by hand.', { kind: 'problem' }); } };
 
 /** Everything that goes with the video when it is posted. */
 export function PostDialog() {
   const film = useFilm((s) => s.film), assets = useLibrary((s) => s.assets), channel = useChannels((s) => s.channels.find((c) => c.id === film.channel)), [busy, setBusy] = useState<AbortController | null>(null), post: Post = film.post ?? { titles: [], description: '', tags: [] }, credits = creditsOf(film);
   const render = assets.find((a) => a.origin === 'render' && (a.recipe as { film?: { id?: string } } | null)?.film?.id === film.id), url = useAssetUrl(render), script = film.shots.map((s) => plainLine(s.line ?? '')).filter(Boolean).join(' ');
   const set = (p: Partial<Post>, tag: string) => edit((f) => ({ ...f, post: { ...post, ...p } }), `post.${tag}`), close = () => { busy?.abort(); ui({ dialog: null }); };
-  const write = async () => { const c = new AbortController(); setBusy(c); try { const p = await writePost(script, channel?.about, c.signal); edit((f) => ({ ...f, post: p })); } catch (e) { problem(e); } finally { setBusy(null); } };
+  const write = async () => { const c = new AbortController(); setBusy(c); try { const p = await writePost(film, channel?.about, c.signal); edit((f) => ({ ...f, post: p })); } catch (e) { problem(e); } finally { setBusy(null); } };
   const tags = post.tags.map((t) => `#${t.replace(/\s+/g, '')}`).join(' '), whole = [post.description, credits.length ? `Photos:\n${credits.join('\n')}` : '', tags].filter(Boolean).join('\n\n');
   const save = async (make: () => Promise<Blob>, ext: string, tail = '') => { try { if (await saveFile(await make(), fileName(`${film.name}${tail}`, ext))) toast('Saved.'); } catch (e) { problem(e); } };
   return (

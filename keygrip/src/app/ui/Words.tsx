@@ -7,7 +7,7 @@ import { IN, TITLE_STYLES } from '../play/titles.ts';
 import { Button, Choice, Empty, seconds, Slider, Toggle } from './controls.tsx';
 
 const INKS = [['#f3f3f2', 'White'], ['#141414', 'Black'], ['#e7c71f', 'Yellow'], ['#af363c', 'Red'], ['#383d96', 'Blue'], ['#67bdaa', 'Green']];
-const START: Record<Title['style'], Partial<Title>> = { wide: { text: 'Opening title', y: 0.5, size: 1 }, plain: { text: 'A quiet line', y: 0.82, size: 1 }, stamp: { text: 'LOUD', y: 0.42, size: 1, behind: true }, caption: { text: 'What they say', y: 0.88, size: 1 } };
+const START: Record<Title['style'], Partial<Title>> = { wide: { text: 'Opening title', y: 0.5, size: 1 }, plain: { text: 'A quiet line', y: 0.82, size: 1 }, stamp: { text: 'LOUD', y: 0.42, size: 1, behind: true }, stack: { text: '10\nSECONDS', y: 0.3, size: 1, behind: true }, caption: { text: 'What they say', y: 0.88, size: 1 } };
 
 export function TextPanel() {
   const shot = useShot(), chosen = useUi((s) => s.title), i = shot && chosen !== null && shot.titles[chosen] ? chosen : null, t = i === null ? null : shot!.titles[i];

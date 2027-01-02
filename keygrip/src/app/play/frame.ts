@@ -8,6 +8,7 @@ import { onEvict, peek } from '../state/scenes.ts';
 import { assetOf } from '../state/library.ts';
 import { BackTitles, drawFront } from './titles.ts';
 import { drawCaptions } from './captions.ts';
+import { drawOverlay, zoomAt } from './hits.ts';
 
 /** One WebGL context serves the stage, every tile and the export. Pictures are copied out of it into plain canvases. */
 export const glCanvas = document.createElement('canvas');
@@ -64,7 +65,7 @@ export interface FilmFrame {
   lay: ReturnType<typeof layout>; time: number; width: number; height: number; quality: Quality; frameTime: number; clip: ClipFrames;
   /** Restricts playback to one shot, without the transitions around it. */
   only?: Placed;
-  /** The film whose captions belong on top, when they should be drawn. */
+  /** The film whose captions, punches and overlay belong on top, when they should be drawn. */
   captions?: Film;
 }
 
@@ -85,7 +86,8 @@ export function drawFilm(target: CanvasRenderingContext2D | OffscreenCanvasRende
   target.globalAlpha = 1;
   // When enlarging, stay half a pixel inside: the rest of the shared canvas must not bleed into the edge.
   const i = w === tw && h === th ? 0 : 0.5;
-  target.drawImage(glCanvas, i, glCanvas.height - h + i, w - 2 * i, h - 2 * i, 0, 0, tw, th);
+  const z = zoomAt(o.captions, o.lay, o.time), cw = (w - 2 * i) / z, ch = (h - 2 * i) / z;
+  target.drawImage(glCanvas, (w - cw) / 2, glCanvas.height - h + (h - ch) / 2, cw, ch, 0, 0, tw, th);
   const front = (p: Placed, t: number, alpha: number) => {
     const list = p.shot.clip ? p.shot.titles.map((x) => ({ ...x, behind: false })) : p.shot.titles;
     if (!list.length || alpha <= 0) return;
@@ -93,7 +95,7 @@ export function drawFilm(target: CanvasRenderingContext2D | OffscreenCanvasRende
   };
   front(m.a, m.ta, m.b ? 1 - m.k! : 1);
   if (m.b) front(m.b, m.tb!, m.k!);
-  if (o.captions) drawCaptions(target, o.captions, o.lay, o.time, tw, th);
+  if (o.captions) { drawCaptions(target, o.captions, o.lay, o.time, tw, th); drawOverlay(target, o.captions, o.lay, o.time, tw, th); }
   return true;
 }
 

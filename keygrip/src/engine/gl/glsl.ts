@@ -169,7 +169,7 @@ void main(){
   Screen s; s.uv=vQ; s.res=uRes; vec2 d=dataAt(vQ); s.iz=max(d.r,.012); s.subject=d.g; s.aspect=uRes.x/uRes.y;
   s.ray=normalize(mat3(uInvView)*vec3(mix(uEdges.x,uEdges.y,vQ.x),mix(uEdges.z,uEdges.w,vQ.y),-1.)); s.world=worldAt(vQ,s.iz);
   vec3 c=tap(vQ);
-  if(uHasTitle>.5){vec4 t=texture(uTitle,vec2(vQ.x,1.-vQ.y));float hide=max(smoothstep(.25,.75,s.subject),smoothstep(1.02,1.1,s.iz));c=mix(c,expand(toLinear(t.rgb/max(t.a,.001))),t.a*(1.-hide));}
+  if(uHasTitle>.5){vec4 t=texture(uTitle,vec2(vQ.x,1.-vQ.y));/* The word has its own place in the room, just behind the subject, wherever the camera goes. */ float hide=max(smoothstep(.25,.75,s.subject),smoothstep(1.02,1.1,1./max(.02,-s.world.z)));c=mix(c,expand(toLinear(t.rgb/max(t.a,.001))),t.a*(1.-hide));}
 //SCREEN_CALLS
   oColor=vec4(c,1);
 }`;

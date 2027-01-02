@@ -1,12 +1,14 @@
 import { create } from 'zustand';
 import { newId } from '../../engine/shot.ts';
-import type { Channel, Film, Idea, Project } from '../../engine/types.ts';
-import { exportFilm } from '../play/export.ts';
+import type { Asset, Channel, Film, Idea, Project } from '../../engine/types.ts';
+import { exportFilm, type Size } from '../play/export.ts';
 import { speakFilm } from '../play/voice.ts';
-import { KIT, makeStory, type Step } from '../story.ts';
+import { sourceOf } from '../ui/KitFields.tsx';
+import { fullKit, KIT, makeStory, type Step } from '../story.ts';
 import { db, prefs } from './db.ts';
 import { storeFilm, useFilms } from './films.ts';
 import { addAsset, api, useLibrary } from './library.ts';
+import { SAMPLES } from './samples.ts';
 import { problem } from './ui.ts';
 
 /** Channels keep what every video of a series shares. They are stored next to the films. */
@@ -25,7 +27,7 @@ export const useChannels = create<State>(() => ({ channels: [], open: prefs.get<
 export async function loadChannels() {
   try {
     const raw = useLibrary.getState().mode === 'server' ? (await api<{ projects: Project[] }>('api/projects')).projects.find((p) => p.id === KEY)?.data : await db.get<unknown>('films', KEY), list = (raw as { channels?: Channel[] } | undefined)?.channels;
-    useChannels.setState({ channels: (Array.isArray(list) ? list : []).filter((c) => c && typeof c.id === 'string').map((c) => ({ ...c, name: String(c.name ?? ''), about: String(c.about ?? ''), ideas: Array.isArray(c.ideas) ? c.ideas : [], kit: { ...KIT, ...c.kit, narration: { ...KIT.narration, ...c.kit?.narration }, captions: { ...KIT.captions, ...c.kit?.captions } } })) });
+    useChannels.setState({ channels: (Array.isArray(list) ? list : []).filter((c) => c && typeof c.id === 'string').map((c) => ({ ...c, name: String(c.name ?? ''), about: String(c.about ?? ''), ideas: Array.isArray(c.ideas) ? c.ideas : [], kit: fullKit(c.kit) })) });
   } catch (e) { problem(e); }
 }
 let timer = 0;
@@ -57,6 +59,10 @@ export function orderRender(films: Film[]) {
 export function cancelOrder(id: string) { const o = useChannels.getState().orders.find((x) => x.id === id); o?.stop.abort(); useChannels.setState((s) => ({ orders: s.orders.filter((x) => x.id !== id) })); }
 export function retryOrder(id: string) { patch(id, { stage: 'waiting', note: '', stop: new AbortController() }); void work(); }
 
+const mineToo = (a: Asset) => a.kind === 'image' && a.origin !== 'render';
+/** So that two videos of one batch do not open on the same picture. */
+const shuffled = <T,>(list: T[]): T[] => { const out = [...list]; for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; } return out; };
+
 let busy = false;
 /** One at a time: the voice, the depth model and the renderer each want the whole machine. */
 async function work() {
@@ -70,14 +76,14 @@ async function work() {
         if (!film) {
           if (!channel) throw new Error('This channel no longer exists.');
           patch(o.id, { stage: 'making' });
-          const { assets } = useLibrary.getState(), made = await makeStory({ brief: { topic: o.idea.hook ? `${o.idea.title}\nA possible first line: ${o.idea.hook}` : o.idea.title, seconds: channel.kit.seconds, channel: channel.about }, kit: channel.kit, mine: assets.filter((a) => a.kind === 'image' && a.origin !== 'render').map((a) => `asset:${a.id}`), channel: channel.id, signal, onStep: (step) => patch(o.id, { step }) });
+          const { assets } = useLibrary.getState(), mine = shuffled(assets.some(mineToo) ? assets.filter(mineToo).map((a) => `asset:${a.id}`) : SAMPLES.filter((s) => !s.set).map((s) => `sample:${s.id}`)), made = await makeStory({ story: o.idea.story, brief: { ...(o.idea.script ? { verbatim: true } : {}), topic: o.idea.script ? o.idea.script : o.idea.hook ? `${o.idea.title}\nA possible first line: ${o.idea.hook}` : o.idea.title, seconds: channel.kit.seconds, channel: channel.about || undefined }, kit: { ...channel.kit, pictures: sourceOf(channel.kit) }, mine, channel: channel.id, signal, onStep: (step) => patch(o.id, { step }) });
           film = made.film; await storeFilm(film); patch(o.id, { film: film.id });
         }
         patch(o.id, { stage: 'speaking' });
         film = await speakFilm(film, (done, total) => patch(o.id, { progress: done / Math.max(1, total) }), signal); await storeFilm(film);
         if (o.render) {
           patch(o.id, { stage: 'rendering', progress: 0 });
-          const file = await exportFilm({ film, size: 1080, quality: 'high', sound: true, prefer: 'mp4', signal, onStage: () => {}, onProgress: (done, total) => patch(o.id, { progress: done / total }) });
+          const file = await exportFilm({ film, size: prefs.get<Size>('batchSize', 1080), quality: 'high', sound: true, prefer: 'mp4', signal, onStage: () => {}, onProgress: (done, total) => patch(o.id, { progress: done / total }) });
           await addAsset(file.blob, { name: film.name, origin: 'render', recipe: { film } });
         }
         patch(o.id, { stage: 'done', progress: 1 });

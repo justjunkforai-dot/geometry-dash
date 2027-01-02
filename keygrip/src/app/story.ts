@@ -1,89 +1,79 @@
 import { CAPTIONS, restingHeight } from '../engine/captions.ts';
-import { effectById, EFFECTS } from '../engine/effects/catalog.ts';
+import { cardTitle } from '../engine/cards.ts';
+import { effectById } from '../engine/effects/catalog.ts';
 import { newFilm } from '../engine/film.ts';
-import { lookById, LOOKS } from '../engine/looks/catalog.ts';
-import { LOCAL_MOVES, moveById } from '../engine/moves/catalog.ts';
-import { splitScript } from '../engine/narration.ts';
+import { lookById } from '../engine/looks/catalog.ts';
+import { moveById } from '../engine/moves/catalog.ts';
+import { plainLine } from '../engine/narration.ts';
 import { SCORES } from '../engine/sound/score.ts';
+import { ideasPrompt, IDEAS_SCHEMA, keywords, looseJson, plainPost, plainStory, postPrompt, readPost, readStory, SPOKEN_MOVES, storyPrompt, storySchema } from '../engine/story.ts';
 import { ASPECTS, type Asset, type Film, type Idea, type Job, type JoinKind, type Kit, type ModelDetail, type ModelSummary, type Post, type Shot, type StockPicture, type Story, type StoryBrief, type StoryLine } from '../engine/types.ts';
-import { claudeHere } from './host.ts';
+import { askChrome, chromeWriter, claudeHere } from './host.ts';
 import { NARRATION, settled } from './play/voice.ts';
+import { prefs } from './state/db.ts';
 import { withMove } from './state/film.ts';
 import { api, assetOf, useLibrary } from './state/library.ts';
 import { SAMPLES } from './state/samples.ts';
-import { SPOKEN_MOVES } from './state/script.ts';
+import { canSearch, searchStock, SOURCES, takeStock, type Kind } from './state/stock.ts';
 import { shotFrom } from './ui/Pictures.tsx';
 import { useDraft } from './views/draft.ts';
 
-export const KIT: Kit = { narration: NARRATION, captions: CAPTIONS, shape: '9:16', music: 'auto', musicVolume: 0.5, look: 'auto', cuts: 'hard', seconds: 45, pictures: 'stock' };
+export const KIT: Kit = { narration: NARRATION, captions: CAPTIONS, shape: '9:16', music: 'auto', musicVolume: 0.5, look: 'auto', cuts: 'mixed', seconds: 45, pictures: 'stock', format: null, edit: { punch: 0.7, hits: 0.8 }, cards: true, overlay: { handle: '', bar: false } };
+/** Settings stored by an earlier version get whatever has been added since. */
+export const fullKit = (k: Partial<Kit> | undefined): Kit => ({ ...KIT, ...k, narration: { ...KIT.narration, ...k?.narration }, captions: { ...KIT.captions, ...k?.captions }, edit: { ...KIT.edit, ...k?.edit }, overlay: { ...KIT.overlay, ...k?.overlay } });
 
-/* ---- Writing ---- */
+/* ---- Who writes ---- */
 
-const DULL = new Set('a an the and or but so if then than that this these those there here it its he him his she her they them their we us our you your i me my is are was were be been being am do does did done has have had having will would can could should may might must not no nor of in on at to from by for with without into onto over under about after before during until while as up down out off again once only just very more most much many some any each every all both few other another such own same too also still never ever always now when where why how what which who whom whose nobody everyone everybody something nothing anything someone one two three first last even back because through between against around'.split(' '));
-/** Plain search words from a spoken line, for when no writer supplied any. */
-export function keywords(line: string, most = 3): string {
-  const words = line.replace(/['’]s\b/g, '').replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter((w) => w.length > 2 && !DULL.has(w.toLowerCase()) && !/^\d+$/.test(w));
-  // Names first, then the longest words: they say most about what could be in a picture.
-  return [...new Set(words)].map((w, i) => ({ w, i, v: (i > 0 && /^\p{Lu}/u.test(w) ? 6 : 0) + Math.min(9, w.length) })).sort((a, b) => b.v - a.v).slice(0, most).sort((a, b) => a.i - b.i).map((x) => x.w).join(' ');
+export type Writer = 'here' | 'claude' | 'local' | 'chrome' | 'chat';
+export interface WriterInfo { id: Writer; label: string; note: string }
+/** Every way to get a script right now, best first. Pasting from a chat always works, and nobody is ever asked to pay. */
+export async function writers(): Promise<WriterInfo[]> {
+  const { status } = useLibrary.getState(), out: WriterInfo[] = [], local = status?.local?.writer;
+  if (await claudeHere()) out.push({ id: 'here', label: 'Claude, right here', note: 'Uses your own Claude plan.' });
+  if (status?.claude) out.push({ id: 'claude', label: 'Claude, with your key', note: 'Anthropic bills your key.' });
+  if (local) out.push({ id: 'local', label: `${local}, on this computer`, note: 'Free and private. A longer video can take a few minutes.' });
+  const c = await chromeWriter(); if (c) out.push({ id: 'chrome', label: 'The model inside Chrome', note: c === 'ready' ? 'Free and private. It is a small model, so read what it writes.' : 'Free and private. Chrome downloads it once, which takes a while.' });
+  out.push({ id: 'chat', label: 'Any chat, by copy and paste', note: 'Works with the free plan of any chat assistant.' });
+  return out;
+}
+/** The writer the person chose last, if it is still there. */
+export async function writer(): Promise<WriterInfo> { const all = await writers(), want = prefs.get<Writer | null>('writer', null); return all.find((w) => w.id === want) ?? all[0]; }
+/** The best one that needs no hands, for batches and small jobs. */
+export const automatic = async (): Promise<WriterInfo | null> => { const w = await writer(); return w.id !== 'chat' ? w : (await writers()).find((x) => x.id !== 'chat') ?? null; };
+const nobody = () => new Error('Nobody is here to write this. Use a free model on this computer, or copy the prompt into any chat.');
+
+async function ask(who: Writer, system: string, prompt: string, schema: object, signal?: AbortSignal, onDownload?: (share: number) => void): Promise<unknown> {
+  if (who === 'here') { const c = await claudeHere(); if (!c) throw nobody(); return c.json(`${system}\n\n${prompt}`, { signal }); }
+  if (who === 'chrome') return looseJson(await askChrome(system, prompt, schema, signal, onDownload));
+  throw nobody();
 }
 
-/** A script becomes a story without any help: one line per thought, moves that alternate, and search words from the text. */
-export function plainStory(text: string): Story {
-  const lines = splitScript(text).map((say, i): StoryLine => ({ say, picture: say, search: keywords(say), move: SPOKEN_MOVES[i % SPOKEN_MOVES.length], effect: null }));
-  return { title: (lines[0]?.say ?? 'Untitled').replace(/[*.!?…]+/g, '').slice(0, 60), lines, look: 'none', music: 'drift', post: { titles: [], description: '', tags: [] } };
+export async function writeStory(brief: StoryBrief, signal?: AbortSignal, who?: Writer, onDownload?: (share: number) => void): Promise<Story> {
+  const w = who ?? (await automatic())?.id;
+  if (!w || w === 'chat') { if (brief.verbatim) return plainStory(brief.topic, brief.format); throw nobody(); }
+  if (w === 'claude' || w === 'local') return readStory(await api('api/story', { json: { brief }, signal }), brief);
+  const { system, prompt } = storyPrompt([brief], w === 'chrome');
+  return readStory(await ask(w, system, prompt, storySchema(brief.format), signal, onDownload), brief);
 }
-
-const BRIEF = `You write short narrated videos that people watch to the end. Write like a person talking, not like an article.
-The first line is the hook: under two seconds of reading, it opens a real question or a contradiction. One idea per line, 6 to 16 words, spoken rhythm, concrete names and numbers. Something turns in the middle. The last line lands, or leads back into the first. Never write "did you know", "in this video", "let's dive in" or "buckle up". No emoji, no em dashes, no headings. Only state facts you are sure are true; leave the rest out.
-For every line describe one picture to show while it is said: a distinct, concrete scene with something near, a subject, and something far away, in the same style throughout. Never text in the picture, never a recognisable real person. "search" is two to four plain words that find such a picture in a photo library.
-Camera moves must differ between neighbours. Most lines need no effect; use one on at most one line in four.`;
-const list = (l: { id: string; label: string; hint: string }[]) => l.map((m) => `${m.id}: ${m.hint}`).join('\n');
-const str = (v: unknown, most = 400) => (typeof v === 'string' ? v.trim().slice(0, most) : '');
-
-function check(raw: unknown, brief: StoryBrief): Story {
-  const r = (raw ?? {}) as Partial<Story>; let last = '';
-  const lines = (Array.isArray(r.lines) ? r.lines : []).slice(0, 80).map((l, i): StoryLine => {
-    let move = moveById.get(l?.move)?.pose ? l.move : SPOKEN_MOVES[i % SPOKEN_MOVES.length]; if (move === last) move = SPOKEN_MOVES.find((m) => m !== last)!; last = move;
-    return { say: str(l?.say), picture: str(l?.picture, 1200), search: str(l?.search, 80), move, effect: l?.effect && effectById.has(l.effect) ? l.effect : null };
-  }).filter((l) => l.say);
-  if (!lines.length) throw new Error('Claude did not return a script. Say a little more about the video and try again.');
-  const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-  if (brief.verbatim && bare(lines.map((l) => l.say).join('')) !== bare(brief.topic)) return plainStory(brief.topic);
-  const p = (r.post ?? {}) as Partial<Post>, texts = (v: unknown) => (Array.isArray(v) ? v.map((x) => str(x, 120)).filter(Boolean) : []);
-  return { title: str(r.title, 90) || lines[0].say, lines, look: lookById.has(r.look ?? '') ? r.look! : 'none', music: SCORES.some((s) => s.id === r.music) ? r.music! : 'drift', post: { titles: texts(p.titles), description: str(p.description, 1500), tags: texts(p.tags).map((t) => t.replace(/^#/, '')) } };
-}
-const SHAPE = '{"title":string,"look":id,"music":id,"lines":[{"say":string,"picture":string,"search":string,"move":id,"effect":id or null}],"post":{"titles":[3 strings under 70 characters],"description":string,"tags":[5 to 10 strings without #]}}';
-
-export type Writer = 'server' | 'here' | null;
-export async function writer(): Promise<Writer> { if (useLibrary.getState().status?.claude) return 'server'; return (await claudeHere()) ? 'here' : null; }
-async function ask<T>(prompt: string, signal?: AbortSignal): Promise<T> {
-  const claude = await claudeHere(); if (!claude) throw new Error('No Claude is connected. Paste a finished script, or add a Claude key under Keys.');
-  return (await claude.json(prompt, { signal })) as T;
-}
-
-export async function writeStory(brief: StoryBrief, signal?: AbortSignal): Promise<Story> {
-  const who = await writer();
-  if (!who) { if (brief.verbatim) return plainStory(brief.topic); throw new Error('Writing needs Claude. Paste a finished script instead, or add a Claude key under Keys.'); }
-  if (who === 'server') return check(await api('api/story', { json: { brief }, signal }), brief);
-  const words = Math.round(brief.seconds * 2.5), task = brief.verbatim ? `Use the person's own words exactly as written. Do not add, drop or change a word. Only divide them into lines and describe a picture for each.` : `Write about ${words} spoken words in total.`;
-  return check(await ask(`${BRIEF}\n${task}\n\nReply with JSON only: ${SHAPE}\n\nMoves:\n${list(LOCAL_MOVES)}\n\nEffects:\n${list(EFFECTS)}\n\nLooks:\n${list(LOOKS)}\n\nMusic:\n${list(SCORES)}\n\n${brief.channel ? `The channel, in its owner's words:\n${brief.channel}\n\n` : ''}${brief.verbatim ? 'The script:' : 'What the video is about:'}\n${brief.topic}`, signal), brief);
-}
-export async function suggestIdeas(channel: string, count: number, avoid: string[], signal?: AbortSignal): Promise<Idea[]> {
-  const who = await writer(); if (!who) throw new Error('Ideas come from Claude. Add a Claude key under Keys, or write your own topics.');
-  const r = who === 'server' ? await api<{ ideas: Idea[] }>('api/story/ideas', { json: { channel, count, avoid: avoid.slice(0, 100) }, signal }) : await ask<{ ideas: Idea[] }>(`You plan a channel of short narrated videos. Suggest ${count} videos that are each about one specific, true, surprising thing, not a broad subject. "hook" is the first sentence of the video. No emoji, no em dashes.\nReply with JSON only: {"ideas":[{"title":string,"hook":string}]}\n\nThe channel:\n${channel}\n\nAlready made, do not repeat:\n${avoid.slice(0, 100).join('\n') || 'nothing yet'}`, signal);
+export async function suggestIdeas(channel: string, count: number, avoid: string[], format: string | null, signal?: AbortSignal): Promise<Idea[]> {
+  const w = (await automatic())?.id; if (!w) throw nobody();
+  const r = (w === 'claude' || w === 'local' ? await api('api/story/ideas', { json: { channel, count, avoid: avoid.slice(0, 100), format: format ?? undefined }, signal }) : await ask(w, 'You plan videos.', ideasPrompt(channel, count, avoid, format ?? undefined), IDEAS_SCHEMA, signal)) as { ideas?: Partial<Idea>[] };
+  const str = (v: unknown, most: number) => (typeof v === 'string' ? v.trim().slice(0, most) : '');
   return (r?.ideas ?? []).map((i) => ({ title: str(i?.title, 120), hook: str(i?.hook, 240) })).filter((i) => i.title).slice(0, count);
 }
-export async function writePost(script: string, channel?: string, signal?: AbortSignal): Promise<Post> {
-  const who = await writer(); if (!who) throw new Error('The post text comes from Claude. Add a Claude key under Keys, or write your own.');
-  const r = who === 'server' ? await api<Post>('api/story/post', { json: { script, channel }, signal }) : await ask<Post>(`Write the text that goes with this short video. Plain, specific, no hype, no emoji, no em dashes.\nReply with JSON only: {"titles":[3 strings under 70 characters],"description":string of two or three sentences,"tags":[5 to 10 strings without #]}\n\nThe script:\n${script}`, signal);
-  return check({ lines: [{ say: 'x' }], post: r }, { topic: '', seconds: 0 }).post;
+export async function writePost(film: Film, channel?: string, signal?: AbortSignal): Promise<Post> {
+  const says = film.shots.map((s) => plainLine(s.line ?? '')).filter(Boolean), script = says.join(' '), w = (await automatic())?.id;
+  if (!w) return plainPost(says);
+  const schema = { type: 'object', properties: { titles: { type: 'array', items: { type: 'string' } }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } } }, required: ['titles', 'description', 'tags'], additionalProperties: false };
+  return readPost(w === 'claude' || w === 'local' ? await api('api/story/post', { json: { script, channel: channel || undefined }, signal }) : await ask(w, 'You write for social media, plainly.', postPrompt(script, channel), schema, signal), says);
 }
 
 /* ---- Pictures ---- */
 
+export const canPaint = () => { const { status } = useLibrary.getState(); return !!status?.fal || !!status?.local?.painter; };
 /** Makes one picture with the image model chosen under Generate, and waits for it. */
 export async function paint(prompt: string, aspect: string, signal?: AbortSignal): Promise<Asset> {
-  const chosen = useDraft.getState().models['text-to-image'], id = chosen ?? (await api<{ models: ModelSummary[] }>('api/models?task=text-to-image', { signal })).models[0]?.id;
+  const { models } = await api<{ models: ModelSummary[] }>('api/models?task=text-to-image', { signal }), chosen = useDraft.getState().models['text-to-image'], id = models.find((m) => m.id === chosen)?.id ?? models[0]?.id ?? chosen;
   if (!id) throw new Error('No image model is available right now.');
   const { aspects } = await api<ModelDetail>(`api/models/detail?id=${encodeURIComponent(id)}`, { signal }), job = await api<Job>('api/generate', { json: { model: id, task: 'text-to-image', prompt, aspect: aspects.includes(aspect) ? aspect : undefined, count: 1 }, signal });
   return new Promise<Asset>((ok, no) => {
@@ -94,15 +84,16 @@ export async function paint(prompt: string, aspect: string, signal?: AbortSignal
 }
 
 const fit = (p: StockPicture, aspect: number) => Math.abs(Math.log(p.width / p.height / aspect));
-async function find(line: StoryLine, aspect: number, used: Set<string>, signal?: AbortSignal): Promise<Asset | null> {
-  const words = (line.search || keywords(line.say)).split(/\s+/).filter(Boolean), tries = [words.join(' '), words.slice(-2).join(' '), words[words.length - 1] ?? ''].filter((q, i, a) => q && a.indexOf(q) === i), shape = aspect < 0.85 ? 'tall' : aspect > 1.2 ? 'wide' : 'square';
-  for (const q of tries) {
-    const { pictures } = await api<{ pictures: StockPicture[] }>(`api/stock?q=${encodeURIComponent(q)}&shape=${shape}&page=1`, { signal });
-    // Share-alike pictures would pass their licence on to the video, so only a person may choose one.
+export const shapeWord = (a: number) => (a < 0.85 ? 'tall' : a > 1.2 ? 'wide' : 'square');
+async function find(line: StoryLine, aspect: number, kind: Kind, used: Set<string>, signal?: AbortSignal): Promise<Asset | null> {
+  const words = (line.search || keywords(line.say)).split(/\s+/).filter(Boolean), tries = [words.join(' '), words.slice(-2).join(' '), words.slice(0, 2).join(' '), words[words.length - 1] ?? ''].filter((q, i, a) => q && a.indexOf(q) === i);
+  for (const q of kind === 'video' ? tries.slice(0, 2) : tries) {
+    const { pictures } = await searchStock({ q, shape: shapeWord(aspect), kind }, signal);
+    // Share-alike files would pass their licence on to the video, so only a person may choose one.
     // The first few are the best match; among those, the one that loses least when it is cropped.
     for (const p of pictures.filter((x) => !used.has(`${x.source}:${x.id}`) && !/\bSA\b/i.test(x.license)).slice(0, 6).sort((a, b) => fit(a, aspect) - fit(b, aspect)).slice(0, 3)) {
       used.add(`${p.source}:${p.id}`);
-      try { return await api<Asset>('api/stock/import', { json: { source: p.source, id: p.id }, signal }); } catch (e) { if (e instanceof DOMException) throw e; }
+      try { return await takeStock(p, signal); } catch (e) { if (e instanceof DOMException && e.name === 'AbortError') throw e; }
     }
   }
   return null;
@@ -110,16 +101,17 @@ async function find(line: StoryLine, aspect: number, used: Set<string>, signal?:
 
 /** One source per line. Lines nothing was found for borrow from their neighbours, and are counted. */
 export async function picturesFor(story: Story, how: Kit['pictures'], shape: Kit['shape'], mine: string[], onEach?: (done: number, total: number) => void, signal?: AbortSignal): Promise<{ sources: string[]; missing: number }> {
-  const own = mine.length ? mine : SAMPLES.map((s) => `sample:${s.id}`), total = story.lines.length, { mode, status } = useLibrary.getState();
-  if (how === 'mine' || mode !== 'server' || (how === 'make' && !status?.fal)) return { sources: story.lines.map((_, i) => own[i % own.length]), missing: 0 };
+  const own = mine.length ? mine : SAMPLES.filter((s) => !s.set).map((s) => `sample:${s.id}`), total = story.lines.length;
+  if (how === 'mine' || (how === 'make' ? !canPaint() : !canSearch())) return { sources: story.lines.map((_, i) => own[i % own.length]), missing: 0 };
   const aspect = shape === 'source' ? 9 / 16 : ASPECTS[shape], used = new Set<string>(), got = new Array<string | null>(total).fill(null); let done = 0, problem: unknown = null;
   onEach?.(0, total);
   const work = async (i: number) => {
-    try { const a = how === 'make' ? await paint(story.lines[i].picture, shape === 'source' ? '9:16' : shape, signal) : await find(story.lines[i], aspect, used, signal); if (a) got[i] = `asset:${a.id}`; } catch (e) { if (e instanceof DOMException && e.name === 'AbortError') throw e; problem = e; }
+    const l = story.lines[i];
+    try { const a = how === 'make' ? await paint(l.picture, shape === 'source' ? '9:16' : shape, signal) : (how === 'footage' ? await find(l, aspect, 'video', used, signal) : null) ?? (await find(l, aspect, 'image', used, signal)); if (a) got[i] = `asset:${a.id}`; } catch (e) { if (e instanceof DOMException && e.name === 'AbortError') throw e; problem = e; }
     onEach?.(++done, total);
   };
   const queue = story.lines.map((_, i) => i), hand = async () => { for (let i = queue.shift(); i !== undefined; i = queue.shift()) { signal?.throwIfAborted(); await work(i); } };
-  await Promise.all(Array.from({ length: how === 'make' ? 4 : 3 }, hand));
+  await Promise.all(Array.from({ length: how === 'make' ? 2 : 3 }, hand));
   const found = got.filter((g): g is string => !!g);
   if (!found.length) throw problem instanceof Error ? problem : new Error('No pictures were found for this story. Try again, or use your own.');
   return { sources: got.map((g, i) => g ?? [...got.slice(0, i)].reverse().find(Boolean) ?? got.slice(i).find(Boolean) ?? found[0]), missing: total - found.length };
@@ -129,35 +121,45 @@ export async function picturesFor(story: Story, how: Kit['pictures'], shape: Kit
 
 const SOFT: JoinKind[] = ['dissolve'], MIXED: JoinKind[] = ['cut', 'cut', 'whip', 'cut', 'cut', 'through', 'cut', 'flash', 'cut', 'cut', 'depth'];
 const FOR: Partial<Record<JoinKind, number>> = { dissolve: 0.5, whip: 0.36, through: 0.44, flash: 0.28, depth: 0.7 };
+/** Moves that are fast by nature keep their own timing; the rest glide under the voice. */
+const SHARP = new Set(['crash-zoom-in', 'crash-zoom-out', 'punch-steps', 'whip-pan', 'whip-tilt', 'step-in', 'heartbeat', 'handheld', 'run', 'earthquake', 'fpv-dive', 'fpv-weave', 'flyby', 'super-push']);
 
 export async function buildStory(story: Story, sources: string[], kit: Kit, channel?: string): Promise<Film> {
   const film = newFilm(story.title), shots: Shot[] = [], look = kit.look === 'auto' ? story.look : kit.look; let before = '';
   for (const [i, l] of story.lines.entries()) {
-    let s = await shotFrom(sources[i]), again = sources[i] === sources[i - 1];
-    if (!s.clip) { const move = again && l.move === before ? SPOKEN_MOVES.find((m) => m !== before)! : l.move; before = move; s = withMove(s, move, 'replace'); s.speed = 'ease'; s.effects = l.effect && effectById.has(l.effect) ? [{ id: l.effect, amount: 0.9 }] : []; }
+    let s = await shotFrom(sources[i]); const again = sources[i] === sources[i - 1];
+    if (!s.clip) { const move = (again && l.move === before) || !moveById.has(l.move) ? SPOKEN_MOVES.find((m) => m !== before)! : l.move; before = move; s = withMove(s, move, 'replace'); if (!SHARP.has(move)) s.speed = 'ease'; s.effects = l.effect && effectById.has(l.effect) ? [{ id: l.effect, amount: 0.9 }] : []; }
+    // Footage rarely starts where it gets interesting.
+    else if (s.clip.length > 8) s.clip = { ...s.clip, start: s.clip.length * 0.2, length: s.clip.length * 0.8 };
+    const titles = kit.cards && l.card ? [cardTitle(l.card)] : [];
     // The voice carries the film; the camera and the weather stay in the room behind it.
-    shots.push({ ...s, line: l.say, brief: { picture: l.picture, search: l.search }, look: { id: lookById.has(look) ? look : 'none', amount: 1 }, sound: { ...s.sound, volume: 0.45 } });
+    shots.push({ ...s, line: l.say, titles, brief: { picture: l.picture, search: l.search }, look: { id: lookById.has(look) ? look : 'none', amount: 1 }, sound: { ...s.sound, volume: 0.45 } });
   }
   const cuts = kit.cuts === 'hard' ? [] : kit.cuts === 'soft' ? SOFT : MIXED;
   if (cuts.length) shots.slice(0, -1).forEach((s, i) => { const kind = cuts[i % cuts.length]; if (kind !== 'cut') film.joins[s.id] = { kind, duration: FOR[kind] ?? 0.5 }; });
   const wanted = kit.music === 'auto' ? story.music : kit.music, score = SCORES.find((s) => s.id === wanted), aspect = kit.shape === 'source' ? 9 / 16 : ASPECTS[kit.shape];
-  return settled({ ...film, shape: kit.shape, fps: 30, shots, channel, narration: { ...kit.narration }, captions: { ...kit.captions, y: kit.captions.y || restingHeight(aspect) }, music: score ? { file: `score:${score.id}`, name: score.label, offset: 0, volume: kit.musicVolume } : null, post: story.post.titles.length || story.post.description ? story.post : undefined });
+  return settled({
+    ...film, shape: kit.shape, fps: 30, shots, channel, narration: { ...kit.narration }, captions: { ...kit.captions, y: kit.captions.y || restingHeight(aspect) }, edit: { ...kit.edit }, overlay: kit.overlay.handle || kit.overlay.bar ? { ...kit.overlay } : undefined,
+    music: score ? { file: `score:${score.id}`, name: score.label, offset: 0, volume: kit.musicVolume } : null, post: story.post,
+  });
 }
 
-export type Step = { at: 'writing' } | { at: 'pictures'; done: number; total: number } | { at: 'cutting' };
-export async function makeStory(o: { brief: StoryBrief; kit: Kit; mine: string[]; channel?: string; onStep?: (s: Step) => void; signal?: AbortSignal }): Promise<{ film: Film; missing: number }> {
+export type Step = { at: 'writing'; download?: number } | { at: 'pictures'; done: number; total: number } | { at: 'cutting' };
+export async function makeStory(o: { brief: StoryBrief; kit: Kit; mine: string[]; /** A plan that is already written. */ story?: Story; writer?: Writer; channel?: string; onStep?: (s: Step) => void; signal?: AbortSignal }): Promise<{ film: Film; missing: number }> {
   o.onStep?.({ at: 'writing' });
-  const story = await writeStory(o.brief, o.signal), { sources, missing } = await picturesFor(story, o.kit.pictures, o.kit.shape, o.mine, (done, total) => o.onStep?.({ at: 'pictures', done, total }), o.signal);
+  const story = o.story ?? (await writeStory({ ...o.brief, format: o.kit.format ?? undefined }, o.signal, o.writer, (download) => o.onStep?.({ at: 'writing', download }))), { sources, missing } = await picturesFor(story, o.kit.pictures, o.kit.shape, o.mine, (done, total) => o.onStep?.({ at: 'pictures', done, total }), o.signal);
   o.onStep?.({ at: 'cutting' });
   return { film: await buildStory(story, sources, o.kit, o.channel), missing };
 }
 
 /* ---- Credits ---- */
 
-const WHERE = { pexels: 'Pexels', openverse: 'Openverse', commons: 'Wikimedia Commons', nasa: 'NASA' };
 /** The photographers whose licence asks for a credit, as lines for the description. */
 export function creditsOf(film: Film): string[] {
   const out = new Map<string, string>();
-  for (const s of film.shots) { const p = (assetOf(s.source)?.recipe as { stock?: StockPicture } | null)?.stock; if (p?.mustCredit) out.set(`${p.source}:${p.id}`, `${p.title ? `"${p.title}" by ` : 'Photo by '}${p.author || 'unknown'}, ${p.license}, ${WHERE[p.source]}, ${p.page}`); }
+  for (const s of film.shots) {
+    const p = (assetOf(s.source)?.recipe as { stock?: StockPicture } | null)?.stock; if (p?.mustCredit) out.set(`${p.source}:${p.id}`, `${p.title ? `"${p.title}" by ` : p.kind === 'video' ? 'Video by ' : 'Photo by '}${p.author || 'unknown'}, ${p.license}, ${SOURCES[p.source]}, ${p.page}`);
+    const sample = s.source.startsWith('sample:') ? SAMPLES.find((x) => x.id === s.source.slice(7)) : undefined; if (sample?.set) out.set(s.source, `Image: ${sample.by}`);
+  }
   return [...out.values()];
 }

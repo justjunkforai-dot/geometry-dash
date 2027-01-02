@@ -8,6 +8,7 @@ import { db } from '../state/db.ts';
 import { problem } from '../state/ui.ts';
 import { clipSound, keepsItsSound } from './clips.ts';
 import { filmAspect, rigFor, trackFor } from './frame.ts';
+import { hitsBuffer } from './hits.ts';
 import { takeOf, timingFor, voiceOf, type Take } from './voice.ts';
 
 const DUCK = 0.55, FADE = 1.2;
@@ -86,6 +87,8 @@ export async function startSound(film: Film, time: number, only?: Placed) {
     if (s) playing.push(scheduleShot(c, fx, s, began + LEAD + wait, skip));
     if (keepsItsSound(p.shot)) void clipSound(p.shot.source).then((b) => { if (b && mine === take) playing.push(playBuffer(c, b, began + LEAD + wait, p.shot.clip!.start + skip, p.end - Math.max(time, p.start), p.shot.sound.volume, 0.04, fx)); });
   }
+  const hits = hitsBuffer(film, layout(film)), until = only ? only.end : total;
+  if (hits && until > time) playing.push(playBuffer(c, hits, began + LEAD, time, until - time, film.edit!.hits, 0.05, aside(0.85), 0.002));
   if (film.music && film.music.volume > 0) {
     const m = film.music;
     try {
@@ -113,10 +116,11 @@ export async function mixFilm(film: Film): Promise<AudioBuffer | null> {
   for (const p of placed) { if (!p.shot.clip) await ensure(p.shot.source); const s = spec(p.shot, shape); if (s) items.push({ spec: s, at: p.start }); }
   const bed: Bed | undefined = film.music && film.music.volume > 0 ? { buffer: await musicBuffer(film.music.file, total), volume: film.music.volume * 0.8, offset: film.music.offset, fadeOut: fadeOf(film.music), duck: DUCK } : undefined;
   const clips = placed.filter((p) => keepsItsSound(p.shot)), { spoken, spans } = lines(film);
-  if (!items.length && !bed && !clips.length && !spoken.length) return null;
+  const hits = hitsBuffer(film, layout(film));
+  if (!items.length && !bed && !clips.length && !spoken.length && !hits) return null;
   // Without a voice, music steps back under loud effects. With one, everything steps back under the words.
   const mix = await renderSound(items, total, spoken.length ? undefined : bed);
-  if (!clips.length && !spoken.length) return mix;
+  if (!clips.length && !spoken.length && !hits) return mix;
   const desk = new OfflineAudioContext(2, mix.length, mix.sampleRate);
   const lane = (low: number) => { const g = desk.createGain(); g.connect(desk.destination); if (spans.length) automate(g.gain, duckPoints(spans, low), 0, 0); return g; };
   const put = (buffer: AudioBuffer, at: number, offset: number, length: number, volume: number, to: AudioNode, fade = 0) => {
@@ -128,6 +132,7 @@ export async function mixFilm(film: Film): Promise<AudioBuffer | null> {
   put(mix, 0, 0, total, 1, fx);
   for (const p of clips) { const b = await clipSound(p.shot.source); if (b) put(b, p.start, p.shot.clip!.start, p.shot.duration, p.shot.sound.volume, fx); }
   if (spoken.length && bed) put(bed.buffer, 0, bed.offset, total, bed.volume, lane(UNDER_VOICE.music), bed.fadeOut);
+  if (hits) put(hits, 0, 0, Math.min(total, hits.duration), film.edit!.hits, lane(0.85));
   for (const { take, at } of spoken) put(take.buffer, at, 0, take.buffer.duration, voiceOf(film).volume, desk.destination);
   const done = await desk.startRendering(), channels = [done.getChannelData(0), done.getChannelData(1)], hold = () => limit(channels, done.sampleRate, CEILING);
   if (spoken.length) master(channels, done.sampleRate, hold); else hold();

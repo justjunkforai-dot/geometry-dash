@@ -234,7 +234,8 @@ export function createCatalogue({ apiUrl, schemaUrl, dir, maxAge = 6 * 3600_000,
       if (response?.ok) return response.json();
       await response?.body?.cancel();
       if (response && response.status < 500 && response.status !== 429) return null;
-      if (attempt === 4) {
+      // Without a connection there is nothing to wait for.
+      if (attempt === (response ? 4 : 2)) {
         throw new Problem(502, response ? `fal.ai is not answering right now (${response.status}). Try again in a minute.`
           : 'Could not reach fal.ai to load the models. Check your internet connection and try again.');
       }

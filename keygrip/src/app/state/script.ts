@@ -1,15 +1,14 @@
 import { CAPTIONS, restingHeight } from '../../engine/captions.ts';
 import { leastLengths, splitScript } from '../../engine/narration.ts';
 import { newId } from '../../engine/shot.ts';
-import type { Captions, Film, Narration, Shot } from '../../engine/types.ts';
+import { cardTitle } from '../../engine/cards.ts';
+import { cardFor, SPOKEN_MOVES, stress } from '../../engine/story.ts';
+import type { Captions, Edit, Film, Narration, Overlay, Shot, Title } from '../../engine/types.ts';
 import { filmAspect } from '../play/frame.ts';
 import { NARRATION, timingFor, voiceOf } from '../play/voice.ts';
 import { prefs } from './db.ts';
 import { edit, patchShot, select, UNAIMED, useFilm, withMove } from './film.ts';
 import { ui } from './ui.ts';
-
-/** Camera moves that suit a voice: each goes somewhere, none fights the words, and neighbours differ. */
-export const SPOKEN_MOVES = ['dolly-in', 'truck-right', 'arc-left', 'dolly-out', 'pedestal-up', 'arc-right', 'truck-left', 'slider-push', 'crane-up', 'creep'];
 
 /** The first spoken line gives the film a voice and captions, as they were used last time. */
 export function voiced(f: Film): Film {
@@ -18,6 +17,23 @@ export function voiced(f: Film): Film {
 }
 export const setNarration = (p: Partial<Narration>, tag = '') => edit((f) => { const narration = { ...voiceOf(f), ...p }; prefs.set('narration', narration); return { ...f, narration }; }, tag && `narration.${tag}`);
 export const setCaptions = (p: Partial<Captions>, tag = '') => edit((f) => { const captions = { ...CAPTIONS, y: restingHeight(filmAspect(f)), ...f.captions, ...p }; prefs.set('captions', captions); return { ...f, captions }; }, tag && `captions.${tag}`);
+export const setEdit = (p: Partial<Edit>) => edit((f) => ({ ...f, edit: { punch: 0, hits: 0, ...f.edit, ...p } }), `edit.${Object.keys(p)[0]}`);
+export const setOverlay = (p: Partial<Overlay>) => edit((f) => ({ ...f, overlay: { handle: '', bar: false, ...f.overlay, ...p } }), `overlay.${Object.keys(p)[0]}`);
+/** A big word that opens a shot, as opposed to a title someone placed later on. */
+export const isCard = (t: Title) => t.style === 'stack' && t.start < 0.4;
+const withCard = (s: Shot, text: string): Shot => ({ ...s, titles: [...(text.trim() ? [cardTitle(text)] : []), ...s.titles.filter((t) => !isCard(t))] });
+export const setCard = (id: string, text: string) => edit((f) => ({ ...f, shots: f.shots.map((s) => (s.id === id ? withCard(s, text) : s)) }));
+/** Marks stressed words and shows the numbers of a script, wherever a line has none yet. Returns how many it marked. */
+export function findMoments(): number {
+  const { film } = useFilm.getState(); let n = 0, since = 9, last = '', quiet = 1;
+  const shots = film.shots.map((s) => {
+    if (!s.line) return s; let out = s; const has = s.titles.some(isCard), c = cardFor(s.line); since++; quiet++;
+    if (has) since = 0; else if (c && c !== last && since > 1) { out = withCard(out, c); last = c; since = 0; n++; }
+    if (s.line.includes('*')) quiet = 0; else if (quiet > 1) { const line = stress(s.line); if (line !== s.line) { out = { ...out, line }; quiet = 0; n++; } }
+    return out;
+  });
+  if (n) edit((f) => ({ ...f, shots, edit: f.edit ?? { punch: 0.7, hits: 0.8 } })); return n;
+}
 export const setLine = (id: string, line: string) => edit((f) => voiced({ ...f, shots: f.shots.map((s) => (s.id === id ? { ...s, line: line || undefined } : s)) }), `line.${id}`);
 
 /** Another shot of the same picture, filmed differently. */

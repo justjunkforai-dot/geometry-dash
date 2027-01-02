@@ -13,18 +13,22 @@ import type { Config } from './config.ts';
 import { openDatabase } from './db.ts';
 import { createDirector, PlanBody, PromptBody } from './director.ts';
 import { createEvents } from './events.ts';
-import { createCatalogue, TASKS } from './fal/catalogue.ts';
+import { createCatalogue, TASKS, type ModelList } from './fal/catalogue.ts';
 import { createFal, FalProblem } from './fal/client.ts';
 import { createSite, sendFile } from './files.ts';
 import { createJobs, GenerateBody } from './jobs.ts';
 import { createKeys, type Provider } from './keys.ts';
+import { createLocal } from './local.ts';
 import { findTools, isPlainH264, toH264, type Tools } from './media.ts';
+import { sleep } from './net.ts';
+import { createPainter, isLocalModel } from './painter.ts';
 import { Problem } from './problem.ts';
 import { createSpeech, SpeechBody } from './speech.ts';
 import { createStock, StockImport, StockQuery } from './stock.ts';
 import { createProjects, createStore } from './store.ts';
 import { createWriter, IdeasBody, PostBody, StoryBody } from './story.ts';
 import { createThumbs, isThumbHost } from './thumbs.ts';
+import { createWriters } from './writers.ts';
 
 const CSP = [
   `default-src 'self'`, `script-src 'self' 'wasm-unsafe-eval' blob:`, `worker-src 'self' blob:`, `style-src 'self' 'unsafe-inline'`,
@@ -81,9 +85,11 @@ export function createApp({ config, env = process.env, tools: given, claudeUrl }
   const events = createEvents();
   const catalogue = createCatalogue({ apiUrl: `${config.fal.api}/v1/models`, schemaUrl: `${config.fal.schema}/api/openapi/queue/openapi.json`, dir: path.join(cache, 'models') });
   const fal = createFal({ queue: config.fal.queue, rest: config.fal.rest, key: () => keys.get('fal') });
-  const jobs = createJobs({ db, store, catalogue, fal, keys, events, config });
-  const claude = createClaude(() => keys.get('claude'), claudeUrl);
-  const director = createDirector(claude), writer = createWriter(claude);
+  const painter = createPainter(config.painter);
+  const jobs = createJobs({ db, store, catalogue, fal, keys, events, config, painter });
+  const local = createLocal(config.writer);
+  const pick = createWriters({ claude: createClaude(() => keys.get('claude'), claudeUrl), hasClaude: () => keys.get('claude') !== null, local });
+  const director = createDirector(pick), writer = createWriter(pick, (text) => events.send('writing', { text }));
   const stock = createStock({ urls: config.stock, pexelsKey: () => keys.get('pexels'), store, maxBytes: config.maxUpload });
   const speech = createSpeech({ url: config.elevenlabs, key: () => keys.get('elevenlabs'), dir: path.join(cache, 'speech') });
   const thumb = createThumbs(path.join(cache, 'thumbs'), (address) => isThumbHost(address) || stock.isPicture(address));
@@ -91,15 +97,39 @@ export function createApp({ config, env = process.env, tools: given, claudeUrl }
 
   const app = new Hono();
 
-  app.onError((error, c) => {
-    const answer = (status: number, message: string) => c.json({ error: message }, status as ContentfulStatusCode);
-    if (error instanceof ZodError) return answer(400, validationSentence(error));
+  const explain = (error: unknown, c: Context): { status: number; error: string } => {
+    if (error instanceof ZodError) return { status: 400, error: validationSentence(error) };
     // To the browser, 401 means "ask for the studio password". A rejected provider key is something else.
-    if (error instanceof FalProblem && (error.status === 401 || error.status === 403)) return answer(502, error.message);
-    if (error instanceof Problem) return answer(error.status, error.message);
-    if (!c.req.raw.signal.aborted) console.error(`${c.req.method} ${c.req.path}:`, keys.redact(error.stack ?? error.message));
-    return answer(500, 'Something went wrong inside Keygrip. The server log has the details.');
-  });
+    if (error instanceof FalProblem && (error.status === 401 || error.status === 403)) return { status: 502, error: error.message };
+    if (error instanceof Problem) return { status: error.status, error: error.message };
+    if (!c.req.raw.signal.aborted) console.error(`${c.req.method} ${c.req.path}:`, keys.redact(error instanceof Error ? error.stack ?? error.message : String(error)));
+    return { status: 500, error: 'Something went wrong inside Keygrip. The server log has the details.' };
+  };
+  app.onError((error, c) => { const { status, error: message } = explain(error, c); return c.json({ error: message }, status as ContentfulStatusCode); });
+
+  /**
+   * For answers that a model on a home computer may write for many minutes. Browsers hang up after about five silent ones, so spaces are
+   * sent while it works: they mean nothing in front of JSON. By then the status is already 200, and a failure is an `error` in the answer.
+   */
+  const slow = async (c: Context, work: Promise<unknown>): Promise<Response> => {
+    const settled = work.then((value) => ({ value }), (error: unknown) => ({ error }));
+    const soon = await Promise.race([settled, sleep(config.silence).then(() => null)]);
+    if (soon) { if ('error' in soon) throw soon.error; return c.json(soon.value as object); }
+    const encoder = new TextEncoder();
+    let beat: ReturnType<typeof setInterval> | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(stream) {
+        beat = setInterval(() => stream.enqueue(encoder.encode(' ')), config.silence);
+        stream.enqueue(encoder.encode(' '));
+        void settled.then((result) => {
+          clearInterval(beat);
+          try { stream.enqueue(encoder.encode(JSON.stringify('error' in result ? { error: explain(result.error, c).error } : result.value))); stream.close(); } catch { /* nobody is listening any more */ }
+        });
+      },
+      cancel() { clearInterval(beat); },
+    });
+    return c.body(body, 200, { 'Content-Type': 'application/json', 'X-Accel-Buffering': 'no' });
+  };
 
   app.use(async (c, next) => {
     await next();
@@ -113,9 +143,10 @@ export function createApp({ config, env = process.env, tools: given, claudeUrl }
 
   /* ---- Open to everyone ---- */
 
-  app.get('/api/status', (c) => {
+  app.get('/api/status', async (c) => {
     const open = auth.open(c), has = (provider: Provider) => open && keys.get(provider) !== null;
-    return c.json({ version: config.version, fal: has('fal'), claude: has('claude'), elevenlabs: has('elevenlabs'), pexels: has('pexels'), locked: !open } satisfies ServerStatus);
+    const [writing, painting] = open ? await Promise.all([local.find(), painter.name()]) : [null, null];
+    return c.json({ local: { writer: writing && !writing.missing ? writing.name : null, painter: painting }, version: config.version, fal: has('fal'), claude: has('claude'), elevenlabs: has('elevenlabs'), pexels: has('pexels'), locked: !open } satisfies ServerStatus);
   });
   app.post('/api/login', async (c) => {
     auth.login(c, (await bodyOf(c, Login)).password);
@@ -184,8 +215,14 @@ export function createApp({ config, env = process.env, tools: given, claudeUrl }
 
   /* ---- Models and generation ---- */
 
-  app.get('/api/models', async (c) => { const { task, q } = queryOf(c, ListModels); return c.json(await catalogue.list(task, q)); });
-  app.get('/api/models/detail', async (c) => c.json(await catalogue.detail(c.req.query('id') ?? '')));
+  app.get('/api/models', async (c) => {
+    const { task, q } = queryOf(c, ListModels), own = !task || task === 'text-to-image' ? await painter.models(q) : [];
+    const { models, featured } = await catalogue.list(task, q).catch((error) => { if (own.length) return { models: [], featured: 0 }; throw error; });
+    // What is free comes first. A folder with fifty models must not hide everything else, though.
+    const top = own.slice(0, 3), rest = own.slice(3);
+    return c.json({ models: [...top, ...models.slice(0, featured), ...rest, ...models.slice(featured)], featured: q || !task ? featured : featured + top.length } satisfies ModelList);
+  });
+  app.get('/api/models/detail', async (c) => { const id = c.req.query('id') ?? ''; return c.json(await (isLocalModel(id) ? painter : catalogue).detail(id)); });
   app.get('/api/thumb', async (c) => {
     const { bytes, mime } = await thumb(c.req.query('url') ?? '');
     return c.body(new Uint8Array(bytes), 200, { 'Content-Type': mime, 'Cache-Control': 'private, max-age=604800, immutable' });
@@ -200,14 +237,14 @@ export function createApp({ config, env = process.env, tools: given, claudeUrl }
 
   /* ---- Director ---- */
 
-  app.post('/api/director', async (c) => c.json(await director.plan(await bodyOf(c, PlanBody), c.req.raw.signal)));
-  app.post('/api/director/prompt', async (c) => c.json(await director.prompt(await bodyOf(c, PromptBody), c.req.raw.signal)));
+  app.post('/api/director', async (c) => slow(c, director.plan(await bodyOf(c, PlanBody), c.req.raw.signal)));
+  app.post('/api/director/prompt', async (c) => slow(c, director.prompt(await bodyOf(c, PromptBody), c.req.raw.signal)));
 
   /* ---- Stories ---- */
 
-  app.post('/api/story', async (c) => c.json(await writer.story(await bodyOf(c, StoryBody), c.req.raw.signal)));
-  app.post('/api/story/ideas', async (c) => c.json(await writer.ideas(await bodyOf(c, IdeasBody), c.req.raw.signal)));
-  app.post('/api/story/post', async (c) => c.json(await writer.post(await bodyOf(c, PostBody), c.req.raw.signal)));
+  app.post('/api/story', async (c) => slow(c, writer.story(await bodyOf(c, StoryBody), c.req.raw.signal)));
+  app.post('/api/story/ideas', async (c) => slow(c, writer.ideas(await bodyOf(c, IdeasBody), c.req.raw.signal)));
+  app.post('/api/story/post', async (c) => slow(c, writer.post(await bodyOf(c, PostBody), c.req.raw.signal)));
 
   app.get('/api/stock', async (c) => c.json(await stock.search(queryOf(c, StockQuery))));
   app.post('/api/stock/import', async (c) => c.json(await stock.bring(await bodyOf(c, StockImport), c.req.raw.signal) satisfies Asset, 201));

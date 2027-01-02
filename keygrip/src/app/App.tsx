@@ -52,7 +52,7 @@ function TopBar() {
       <Views className="views" />
       <div className="top-right">
         <Button kind="quiet" icon="undo" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={undo} /><Button kind="quiet" icon="redo" aria-label="Redo" title="Redo" disabled={!canRedo} onClick={redo} />
-        {mode === 'server' && <Button kind="quiet" icon="key" aria-label="Keys" title="Keys" onClick={() => ui({ dialog: 'keys' })} />}
+        {mode && !inClaude() && <Button kind="quiet" icon="key" aria-label="Connections" title="Connections" onClick={() => ui({ dialog: 'keys' })} />}
         {inClaude() && <claude-share hidden />}
         <Button icon="slate" onClick={() => ui({ dialog: 'director' })}>Make a film</Button><Button kind="primary" disabled={!film.shots.length} onClick={() => ui({ dialog: 'export' })}>Export</Button>
       </div>

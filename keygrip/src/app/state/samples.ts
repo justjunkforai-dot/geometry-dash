@@ -1,4 +1,4 @@
-export interface Sample { id: string; label: string; width: number; height: number; by: string }
+export interface Sample { id: string; label: string; width: number; height: number; by: string; /** Belongs to a ready-made story and is kept out of the general shelf. */ set?: string }
 /** Pictures that ship with the app, already turned into scenes. Full credits are in public/samples/CREDITS.md. */
 export const SAMPLES: Sample[] = [
   { id: 'highland', label: 'Highland', width: 1600, height: 1067, by: 'Elias Carlsson' },

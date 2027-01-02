@@ -25,7 +25,7 @@ export interface Adjust {
   letterbox: number;
 }
 
-export type TitleStyle = 'plain' | 'wide' | 'caption' | 'stamp';
+export type TitleStyle = 'plain' | 'wide' | 'caption' | 'stamp' | 'stack';
 export interface Title {
   text: string;
   style: TitleStyle;
@@ -37,6 +37,8 @@ export interface Title {
   start: number; end: number;
   /** Sits in the scene behind the subject instead of on top of the picture. */
   behind: boolean;
+  /** Placed by the app once the picture is known. Gone as soon as that has happened. */
+  auto?: boolean;
 }
 
 export interface Shot {
@@ -110,8 +112,20 @@ export interface Film {
   post?: Post;
   /** The channel it was made for. */
   channel?: string;
+  /** What the edit itself does on top of the shots. */
+  edit?: Edit;
+  overlay?: Overlay;
   updatedAt: number;
 }
+/** Energy added by the cut. Both run from 0 to 1. */
+export interface Edit {
+  /** The picture jumps closer on stressed words and on cuts. */
+  punch: number;
+  /** Whooshes on cuts, a low hit on stressed words, a boom on the opening and on cards. */
+  hits: number;
+}
+/** Small things that stay on screen for the whole film. */
+export interface Overlay { handle: string; bar: boolean }
 
 /** One camera pose, relative to where the photo was taken. Distances are in units of "camera to subject". */
 export interface Pose {
@@ -236,6 +250,8 @@ export interface ServerStatus {
   claude: boolean;
   elevenlabs: boolean;
   pexels: boolean;
+  /** Free models found on this computer: the name of one that writes and of one that makes pictures, or null. */
+  local: { writer: string | null; painter: string | null };
   /** True when the server wants a password before doing anything. */
   locked: boolean;
 }
@@ -265,6 +281,8 @@ export interface StoryBrief {
   /** The channel's subject, voice and audience in the user's own words. */
   channel?: string;
   tone?: string;
+  /** The kind of video, by its id in `formats.ts`. It brings its own rules for the writing. */
+  format?: string;
 }
 export interface StoryLine {
   /** One spoken sentence or clause. */
@@ -275,14 +293,19 @@ export interface StoryLine {
   search: string;
   move: string;
   effect: string | null;
+  /** One to three big words on screen while the line starts: a number, a time, a place. */
+  card?: string | null;
 }
 export interface Post { titles: string[]; description: string; tags: string[] }
 export interface Story { title: string; lines: StoryLine[]; look: string; music: string | null; post: Post }
-export interface Idea { title: string; hook: string }
+export interface Idea { title: string; hook: string; /** The finished words, when nothing is left to write. */ script?: string; /** The finished plan, pasted back from a chat. */ story?: Story }
 
 /** Free pictures found on the web. Importing one turns it into an asset whose recipe keeps the credit. */
 export type StockSource = 'pexels' | 'openverse' | 'commons' | 'nasa';
 export interface StockPicture {
+  kind: 'image' | 'video';
+  /** Seconds, for videos. */
+  duration?: number;
   id: string;
   source: StockSource;
   title: string;
@@ -308,6 +331,12 @@ export interface Kit {
   look: string;
   cuts: 'hard' | 'soft' | 'mixed';
   seconds: number;
-  pictures: 'stock' | 'make' | 'mine';
+  /** `footage` looks for video clips first and falls back to photos. */
+  pictures: 'stock' | 'footage' | 'make' | 'mine';
+  format: string | null;
+  edit: Edit;
+  /** Big words behind or over the subject, when the writer gives them. */
+  cards: boolean;
+  overlay: Overlay;
 }
 export interface Channel { id: string; name: string; /** Subject, audience and tone, in the owner's words. */ about: string; kit: Kit; ideas: Idea[]; createdAt: number }

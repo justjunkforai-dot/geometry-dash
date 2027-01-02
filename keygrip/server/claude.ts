@@ -1,4 +1,4 @@
-/** One way to ask Claude for structured answers, shared by the Director and the story writer. */
+/** One way to ask for structured answers, and how Claude gives them. Models on this computer do it in `local.ts`. */
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
@@ -11,14 +11,13 @@ export interface Question<T> {
   brief: string;
   shape: z.ZodType<T>;
   signal: AbortSignal;
-  /** What to tell people when there is no key, and when the answer ran out of room. */
-  noKey: string;
+  /** What to tell people when the answer ran out of room. */
   tooLong: string;
   maxTokens?: number;
   /** Milliseconds. */
   timeout?: number;
 }
-export type Claude = <T>(question: Question<T>) => Promise<T>;
+export type Ask = <T>(question: Question<T>) => Promise<T>;
 
 /** Text from a model is shown to people and sent to other models, so it follows the house style even when the model forgets. */
 export const clean = (text: string) => text.replace(/\s*\u2014\s*/g, ', ').replace(/\s+/g, ' ').trim();
@@ -47,10 +46,10 @@ function explain(error: unknown): Problem {
   throw error;
 }
 
-export function createClaude(key: () => string | null, baseURL?: string): Claude {
-  return async ({ system, brief, shape, signal, noKey, tooLong, maxTokens = 16_000, timeout = 240_000 }) => {
+export function createClaude(key: () => string | null, baseURL?: string): Ask {
+  return async ({ system, brief, shape, signal, tooLong, maxTokens = 16_000, timeout = 240_000 }) => {
     const apiKey = key();
-    if (!apiKey) throw new Problem(409, noKey);
+    if (!apiKey) throw new Problem(409, 'Claude needs an API key. Add one in Settings.');
     const client = new Anthropic({ apiKey, authToken: null, ...(baseURL ? { baseURL } : {}), timeout });
     try {
       // The second try is for an answer that did not fit the shape. The SDK already repeats failed connections.

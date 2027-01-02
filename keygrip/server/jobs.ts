@@ -1,7 +1,9 @@
 /**
- * Generations. A job is one request from the user; a run is one request to fal (several when a model makes one result at a time).
- * Everything needed to continue is saved before and after each step, so a restart picks up where it stopped and never pays twice.
+ * Generations. A job is one request from the user; a run is one request to fal (several when a model makes one result at a time), or one
+ * picture by a model on this computer. Everything needed to continue is saved before and after each step, so a restart picks up where it
+ * stopped and never pays twice.
  */
+import { Readable } from 'node:stream';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import type { Asset, GenerateRequest, Job, JobStatus } from '../src/engine/types.ts';
@@ -12,6 +14,7 @@ import { FalProblem, type Fal, type Ticket } from './fal/client.ts';
 import { buildInput, collectOutputs, splitCount, type InputFiles, type OpenApi, type Output } from './fal/schema.ts';
 import type { Keys } from './keys.ts';
 import { fetchAllowed, sleep } from './net.ts';
+import { isLocalModel, type Painter } from './painter.ts';
 import { Problem } from './problem.ts';
 import { newId, type Store } from './store.ts';
 
@@ -22,6 +25,8 @@ interface Run {
   /** Results already in the library, so a restart does not save them twice. */
   saved: number;
   error: string | null;
+  /** Chosen here for models on this computer, so that the picture can be made again. */
+  seed?: number;
 }
 
 interface Entry {
@@ -69,9 +74,9 @@ function titleFor(request: GenerateRequest, modelName: string, place: number): s
   return `${short.replace(/[\s.,;:!?-]+$/, '') || modelName}${place > 1 ? ` ${place}` : ''}`;
 }
 
-export interface JobDeps { db: DatabaseSync; store: Store; catalogue: Catalogue; fal: Fal; keys: Keys; events: Events; config: Config }
+export interface JobDeps { db: DatabaseSync; store: Store; catalogue: Catalogue; fal: Fal; keys: Keys; events: Events; config: Config; painter: Painter }
 
-export function createJobs({ db, store, catalogue, fal, keys, events, config }: JobDeps) {
+export function createJobs({ db, store, catalogue, fal, keys, events, config, painter }: JobDeps) {
   const active = new Map<string, { entry: Entry; stop: AbortController; finished: Promise<void> }>();
   let waiting: string[] = [], stopping = false;
 
@@ -134,7 +139,7 @@ export function createJobs({ db, store, catalogue, fal, keys, events, config }: 
   };
 
   const runRequest = (e: Entry, index: number): GenerateRequest => ({
-    ...e.request, count: e.runs[index].count, ...(e.request.seed === undefined ? {} : { seed: e.request.seed + index }),
+    ...e.request, count: e.runs[index].count, ...(e.request.seed === undefined ? {} : { seed: e.request.seed + index }), ...(e.runs[index].seed === undefined ? {} : { seed: e.runs[index].seed }),
   });
 
   const sendRuns = async (e: Entry, doc: OpenApi, signal: AbortSignal) => {
@@ -221,10 +226,37 @@ export function createJobs({ db, store, catalogue, fal, keys, events, config }: 
     if (e.runs.some((r) => r.state !== 'done')) summarise(e); else save(e);
   };
 
+  /** Pictures by a model on this computer, one after the other. What a restart interrupted is simply made again: it costs nothing. */
+  const paint = async (e: Entry, signal: AbortSignal) => {
+    for (const [index, run] of e.runs.entries()) {
+      if (run.state === 'done') continue;
+      const request = runRequest(e, index), which = e.runs.length > 1 ? `Picture ${index + 1} of ${e.runs.length}` : 'Painting';
+      Object.assign(run, { state: 'running' });
+      e.log = which;
+      summarise(e);
+      try {
+        const bytes = await painter.paint(request, (share) => { e.log = share ? `${which}: ${Math.round(share * 100)}%` : `${which}: getting the model ready`; save(e); }, signal);
+        const asset = await store.ingest(Readable.toWeb(Readable.from([bytes])) as ReadableStream<Uint8Array>, { name: titleFor(e.request, e.modelName, index + 1), origin: 'generated', recipe: { ...request, count: 1 } }, MAX_RESULT);
+        e.assets.push(asset.id);
+        run.saved = 1;
+      } catch (error) {
+        signal.throwIfAborted();
+        run.error = sentence(error);
+        // An app that is gone or out of memory would fail the rest as well.
+        if (error instanceof Problem && error.status !== 502) for (const other of e.runs) other.state = 'done';
+      }
+      run.state = 'done';
+      save(e);
+    }
+  };
+
   const work = async (e: Entry, signal: AbortSignal) => {
     try {
-      await sendRuns(e, await catalogue.schema(e.request.model), signal);
-      await Promise.all(e.runs.map((run, index) => (run.ticket && run.state !== 'done' ? follow(e, run, index, signal) : null)));
+      if (isLocalModel(e.request.model)) await paint(e, signal);
+      else {
+        await sendRuns(e, await catalogue.schema(e.request.model), signal);
+        await Promise.all(e.runs.map((run, index) => (run.ticket && run.state !== 'done' ? follow(e, run, index, signal) : null)));
+      }
       signal.throwIfAborted();
       const errors = [...new Set(e.runs.flatMap((r) => r.error ?? []))];
       if (!e.assets.length) finish(e, 'failed', errors.join(' ') || 'The model returned nothing. Try again.');
@@ -235,14 +267,22 @@ export function createJobs({ db, store, catalogue, fal, keys, events, config }: 
     }
   };
 
-  /** Starts as many waiting jobs as allowed. Without a key they stay put, because the work they wait for may already be paid. */
+  /**
+   * Starts as many waiting jobs as allowed. Without a key those for fal stay put, because the work they wait for may already be paid.
+   * This computer paints one job at a time.
+   */
   const pump = () => {
-    while (!stopping && waiting.length && active.size < config.concurrency && keys.get('fal')) {
-      const entry = find(waiting.shift()!);
-      if (!entry || FINISHED.includes(entry.status)) continue;
+    for (const id of stopping ? [] : [...waiting]) {
+      const entry = find(id), open = entry && !FINISHED.includes(entry.status);
+      if (open) {
+        const local = isLocalModel(entry.request.model), busy = [...active.values()].filter((other) => isLocalModel(other.entry.request.model) === local).length;
+        if (local ? busy > 0 : busy >= config.concurrency || !keys.get('fal')) continue;
+      }
+      waiting = waiting.filter((other) => other !== id);
+      if (!open) continue;
       const stop = new AbortController();
-      const finished = work(entry, stop.signal).finally(() => { active.delete(entry.id); pump(); });
-      active.set(entry.id, { entry, stop, finished });
+      const finished = work(entry, stop.signal).finally(() => { active.delete(id); pump(); });
+      active.set(id, { entry, stop, finished });
     }
   };
 
@@ -274,8 +314,20 @@ export function createJobs({ db, store, catalogue, fal, keys, events, config }: 
     return toJob(need(id));
   };
 
+  const enqueue = (request: GenerateRequest, modelName: string, runs: Run[]): Job => {
+    const entry: Entry = { id: newId(), status: 'queued', request, modelName, position: null, log: '', error: null, assets: [], runs, createdAt: Date.now(), finishedAt: null };
+    save(entry);
+    waiting.push(entry.id);
+    pump();
+    return toJob(entry);
+  };
+
   return {
     async generate(input: GenerateRequest): Promise<Job> {
+      if (isLocalModel(input.model)) {
+        const { name, task } = await painter.check(input);
+        return enqueue({ ...input, task }, name, Array.from({ length: input.count ?? 1 }, (): Run => ({ count: 1, state: 'waiting', ticket: null, saved: 0, error: null, ...(input.seed === undefined ? { seed: painter.seed() } : {}) })));
+      }
       if (!keys.get('fal')) throw new Problem(409, 'Add your fal.ai key in Settings to generate with these models.');
       const [doc, summary] = await Promise.all([catalogue.schema(input.model), catalogue.summary(input.model)]);
       const request: GenerateRequest = { ...input, task: summary.task };
@@ -283,14 +335,10 @@ export function createJobs({ db, store, catalogue, fal, keys, events, config }: 
         if (id && store.get(id)?.kind !== 'image') throw new Problem(400, store.get(id) ? 'Only pictures can be used here. Choose a picture, or save a frame of the video first.' : 'A chosen picture is no longer in the library. Choose it again.');
       }
       const runs = splitCount(doc, request.task, request.count ?? 1).map((count): Run => ({ count, state: 'waiting', ticket: null, saved: 0, error: null }));
-      const entry: Entry = { id: newId(), status: 'queued', request, modelName: summary.name, position: null, log: '', error: null, assets: [], runs, createdAt: Date.now(), finishedAt: null };
       // A rehearsal with stand-in addresses, so mistakes are reported now and not after a minute in a queue.
       const stand = (id?: string) => (id ? 'https://fal.media/picture.png' : undefined);
-      buildInput(doc, runRequest(entry, 0), { image: stand(request.image), endImage: stand(request.endImage), references: request.references?.map(() => stand('x')!) });
-      save(entry);
-      waiting.push(entry.id);
-      pump();
-      return toJob(entry);
+      buildInput(doc, { ...request, count: runs[0].count }, { image: stand(request.image), endImage: stand(request.endImage), references: request.references?.map(() => stand('x')!) });
+      return enqueue(request, summary.name, runs);
     },
     list: (): Job[] => (db.prepare('SELECT * FROM jobs ORDER BY created DESC LIMIT 100').all() as unknown as Row[]).map((r) => toJob(active.get(r.id)?.entry ?? toEntry(r))),
     get: (id: string): Job => toJob(need(id)),

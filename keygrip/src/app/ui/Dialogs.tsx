@@ -3,6 +3,7 @@ import { api, refreshStatus, useLibrary } from '../state/library.ts';
 import { openFilm, useFilm } from '../state/film.ts';
 import { copyOf, deleteFilm, starter, useFilms } from '../state/films.ts';
 import { newFilm, layout } from '../../engine/film.ts';
+import { prefs } from '../state/db.ts';
 import { problem, toast, ui, useUi } from '../state/ui.ts';
 import { sampleUrl } from '../state/samples.ts';
 import { play } from '../play/player.ts';
@@ -14,8 +15,8 @@ const close = () => ui({ dialog: null });
 
 /** The three places of the app. On a phone they move from the top bar into the films sheet. */
 export function Views({ className }: { className: string }) {
-  const view = useUi((s) => s.view);
-  return <nav className={className} aria-label="Main">{([['studio', 'Studio'], ['channels', 'Channels'], ['generate', 'Generate'], ['library', 'Library']] as const).map(([id, label]) => <button key={id} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => ui({ view: id, dialog: null })}>{label}</button>)}</nav>;
+  const view = useUi((s) => s.view), makes = useLibrary((s) => !!s.status?.fal || !!s.status?.local?.painter);
+  return <nav className={className} aria-label="Main">{([['studio', 'Studio'], ['channels', 'Channels'], ['generate', 'Generate'], ['library', 'Library']] as const).filter(([id]) => id !== 'generate' || makes || view === id).map(([id, label]) => <button key={id} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => ui({ view: id, dialog: null })}>{label}</button>)}</nav>;
 }
 
 export function FilmsDialog() {
@@ -36,23 +37,33 @@ export function FilmsDialog() {
 
 interface KeyState { set: boolean; source: 'env' | 'saved' | null; hint: string }
 type Keys = Record<'claude' | 'fal' | 'pexels' | 'elevenlabs', KeyState>;
-const KEYS: { id: keyof Keys; title: string; hint: string; href: string }[] = [
-  { id: 'claude', title: 'Claude', hint: 'Writes scripts, suggests topics, plans films and writes the post text.', href: 'https://platform.claude.com/settings/keys' },
-  { id: 'pexels', title: 'Pexels', hint: 'A large library of free photos. The key is free too.', href: 'https://www.pexels.com/api/' },
+interface KeyInfo { id: keyof Keys; title: string; hint: string; href: string }
+const FREE: KeyInfo[] = [{ id: 'pexels', title: 'Pexels', hint: 'Millions of free photos and video clips. The key is free and takes a minute to get.', href: 'https://www.pexels.com/api/' }];
+const PAID: KeyInfo[] = [
+  { id: 'claude', title: 'Claude', hint: 'Writes without copying and pasting. Anthropic bills your key.', href: 'https://platform.claude.com/settings/keys' },
   { id: 'fal', title: 'fal.ai', hint: 'Hundreds of image and video models. You pay fal for each generation.', href: 'https://fal.ai/dashboard/keys' },
   { id: 'elevenlabs', title: 'ElevenLabs', hint: 'More voices, including a copy of your own. Billed by ElevenLabs.', href: 'https://elevenlabs.io/app/settings/api-keys' },
 ];
+/** What is connected, free things first. Without a server there is only the free library key, kept in this browser. */
 export function KeysDialog() {
-  const [keys, setKeys] = useState<Keys | null>(null);
-  useEffect(() => { api<Keys>('api/keys').then(setKeys, problem); }, []);
+  const { mode, status } = useLibrary(), server = mode === 'server', [keys, setKeys] = useState<Keys | null>(null), [own, setOwn] = useState(() => prefs.get<string>('pexelsKey', ''));
+  useEffect(() => { if (server) api<Keys>('api/keys').then(setKeys, problem); }, [server]);
   const save = async (patch: Partial<Record<keyof Keys, string | null>>) => { try { setKeys(await api('api/keys', { method: 'PUT', json: patch })); await refreshStatus(); toast(Object.values(patch)[0] ? 'Key saved.' : 'Key removed.'); } catch (e) { problem(e); } };
+  const field = (k: KeyInfo) => keys && <KeyField key={k.id} name={k.id} title={k.title} hint={k.hint} href={k.href} state={keys[k.id]} onSave={(v) => void save({ [k.id]: v })} />;
   return (
-    <DialogBox title="Keys" onClose={close}>
-      <p>Voices, captions and filming photos need no key. These add more. They stay on your server and are never sent to the browser.</p>
-      {keys && KEYS.map((k) => <KeyField key={k.id} name={k.id} title={k.title} hint={k.hint} href={k.href} state={keys[k.id]} onSave={(v) => void save({ [k.id]: v })} />)}
+    <DialogBox title="Connections" onClose={close}>
+      <p>Everything in Keygrip works for free as it is: voices, captions, camera moves, effects, music, free photos and footage.</p>
+      {server ? <>
+        {FREE.map(field)}
+        <Local name="A writer on this computer" on={status?.local?.writer} hint="Install Ollama or LM Studio and start a model. Keygrip finds it by itself and writes your scripts with it, for free." href="https://ollama.com/download" />
+        <Local name="A painter on this computer" on={status?.local?.painter} hint="Start Stable Diffusion WebUI with its API switched on, and Keygrip makes pictures with it, for free. It needs a good graphics card." href="https://github.com/AUTOMATIC1111/stable-diffusion-webui" />
+        <div className="row"><Button icon="retry" onClick={() => void refreshStatus().catch(problem)}>Look again</Button></div>
+        <details className="paid"><summary>Paid services, only if you want them</summary><p className="fine">Keys stay on your server and are never sent to the browser.</p>{PAID.map(field)}</details>
+      </> : FREE.map((k) => <KeyField key={k.id} name={k.id} title={k.title} hint={`${k.hint} It is kept in this browser only.`} href={k.href} state={{ set: !!own, source: own ? 'saved' : null, hint: own ? `Ends in ${own.slice(-4)}` : '' }} onSave={(v) => { prefs.set('pexelsKey', v ?? ''); setOwn(v ?? ''); toast(v ? 'Key saved.' : 'Key removed.'); }} />)}
     </DialogBox>
   );
 }
+const Local = ({ name, on, hint, href }: { name: string; on: string | null | undefined; hint: string; href: string }) => <div className="key"><div><b>{name}</b><small>{on ? 'Found, and used from now on.' : hint}</small></div>{on ? <span className="key-set">{on}</span> : <a href={href} target="_blank" rel="noreferrer">How to get it</a>}</div>;
 function KeyField({ name, title, hint, href, state, onSave }: { name: string; title: string; hint: string; href: string; state: KeyState; onSave: (v: string | null) => void }) {
   const [v, set] = useState('');
   return (

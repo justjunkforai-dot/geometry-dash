@@ -1,3 +1,5 @@
+import { request as overHttp } from 'node:http';
+import { request as overHttps } from 'node:https';
 import { Problem } from './problem.ts';
 
 /** Some picture archives refuse requests without a name. This one says what is asking and nothing about who. */
@@ -30,11 +32,30 @@ export async function bytesOf(response: Response, max: number, tooLarge: string)
 }
 
 /** https, the usual port, no sign-in details: what every outside address must be before its host is looked at. */
-export function plainHttps(address: string): URL | null {
-  try {
-    const url = new URL(address);
-    return url.protocol === 'https:' && !url.port && !url.username && !url.password ? url : null;
-  } catch { return null; }
+export { plainHttps } from '../src/engine/stock/common.ts';
+
+export interface LocalCall { body?: unknown; key?: string | null; signal: AbortSignal; onText?: (part: string) => void; max?: number }
+/**
+ * For apps on this computer. They may think for many minutes before the first byte, and `fetch` gives up after five. Redirects are not
+ * followed, and no proxy is asked. Resolves with the whole answer, or hands it to `onText` piece by piece and resolves with what an error said.
+ */
+export function callLocal(address: string, { body, key, signal, onText, max = 64 * 1024 * 1024 }: LocalCall): Promise<{ status: number; text: string }> {
+  return new Promise((resolve, reject) => {
+    const text = body === undefined ? undefined : JSON.stringify(body), url = new URL(address);
+    const call = (url.protocol === 'https:' ? overHttps : overHttp)(url, {
+      method: text === undefined ? 'GET' : 'POST', signal,
+      headers: { accept: 'application/json', ...(text === undefined ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) }), ...(key ? { authorization: `Bearer ${key}` } : {}) },
+    }, (response) => {
+      const status = response.statusCode ?? 0, live = onText && status < 400, parts: string[] = [];
+      let size = 0;
+      response.setEncoding('utf8').on('data', (part: string) => {
+        size += part.length;
+        if (size > max) call.destroy(new Problem(502, 'The answer was far too long.')); else if (live) onText(part); else parts.push(part);
+      }).on('end', () => resolve({ status, text: parts.join('') })).on('error', reject);
+    });
+    call.on('error', (error) => reject(signal.aborted ? signal.reason : error));
+    call.end(text);
+  });
 }
 
 export const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {

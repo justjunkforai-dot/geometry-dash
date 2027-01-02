@@ -4,6 +4,8 @@ import { LENS, NO_ADJUST, newId } from '../../engine/shot.ts';
 import { moveById } from '../../engine/moves/catalog.ts';
 import { effectById } from '../../engine/effects/catalog.ts';
 import { CAPTIONS, captionStyle } from '../../engine/captions.ts';
+import { placeCard, sightOf, type Sight } from '../../engine/cards.ts';
+import type { Scene } from '../../engine/scene.ts';
 import type { Film, Join, Layer, Shot } from '../../engine/types.ts';
 
 export const MOST_LAYERS = 3;
@@ -57,18 +59,21 @@ export function patchShot(patch: Partial<Shot> | ((s: Shot) => Partial<Shot>), t
 
 /** A new shot looks at the exact middle until its picture has been understood; then it looks at the subject. */
 export const UNAIMED = { x: 0.5, y: 0.5 };
-/** Points unaimed shots at their subject. Not an edit, so it leaves the undo history alone. */
-export function settleFocus(subject: (source: string) => { x: number; y: number } | null) {
-  const { film } = useFilm.getState();
+/** Points unaimed shots at their subject and finds the right spot for big words, as far as the pictures are known. */
+export function aimed(film: Film, scene: (source: string) => Scene | null | undefined, aspect: number): Film {
   let changed = false;
   const shots = film.shots.map((s) => {
-    const at = !s.clip && s.focus.x === UNAIMED.x && s.focus.y === UNAIMED.y ? subject(s.source) : null;
-    if (!at || (at.x === UNAIMED.x && at.y === UNAIMED.y)) return s;
-    changed = true; return { ...s, focus: { x: at.x, y: at.y } };
+    const loose = s.focus.x === UNAIMED.x && s.focus.y === UNAIMED.y, cards = s.titles.some((t) => t.auto);
+    if (s.clip ? !cards : !loose && !cards) return s;
+    if (s.clip) { changed = true; return { ...s, titles: s.titles.map(({ auto, ...t }) => (auto ? { ...t, behind: false } : t)) }; }
+    const at = scene(s.source); if (!at) return s;
+    const focus = loose ? { x: at.subject.x, y: at.subject.y } : s.focus; if (!cards && focus.x === s.focus.x && focus.y === s.focus.y) return s;
+    changed = true; let sight: Sight | undefined; return { ...s, focus, titles: cards ? s.titles.map((t) => (t.auto ? placeCard(t, (sight ??= sightOf(at, { ...s, focus }, aspect)), aspect) : t)) : s.titles };
   });
-  if (changed) useFilm.setState({ film: { ...film, shots } });
+  return changed ? { ...film, shots } : film;
 }
-
+/** Not an edit, so it leaves the undo history alone. */
+export function settleFocus(scene: (source: string) => Scene | null | undefined, aspect: (f: Film) => number) { const { film } = useFilm.getState(), next = aimed(film, scene, aspect(film)); if (next !== film) useFilm.setState({ film: next }); }
 export function blankShot(source: string, focus = UNAIMED): Shot {
   return {
     id: newId(), name: '', source, moves: [{ id: 'dolly-in', amount: 1 }], speed: 'ease', curve: [[0, 0], [0.5, 0.5], [1, 1]], duration: 4, aspect: 'source',
@@ -131,5 +136,5 @@ export function readFilm(raw: unknown): Film | null {
       moves: (s.moves ?? []).filter((m) => moveById.get(m.id)?.pose), effects: (s.effects ?? []).filter((e) => effectById.has(e.id)), titles: Array.isArray(s.titles) ? s.titles : [],
     };
   });
-  return { ...base, ...f, id: typeof f.id === 'string' ? f.id : base.id, name: typeof f.name === 'string' ? f.name : base.name, shots, joins: f.joins ?? {}, music: f.music ?? null, narration: f.narration && typeof f.narration.voice === 'string' ? { voice: f.narration.voice, speed: num(f.narration.speed, 1, 0.6, 1.6), volume: num(f.narration.volume, 1, 0, 1.5) } : undefined, captions: f.captions && captionStyle.has(f.captions.style) ? { ...CAPTIONS, ...f.captions, y: num(f.captions.y, 0.66, 0, 1), size: num(f.captions.size, 1, 0.4, 2) } : undefined, fps: f.fps === 30 || f.fps === 60 ? f.fps : 24 };
+  return { ...base, ...f, id: typeof f.id === 'string' ? f.id : base.id, name: typeof f.name === 'string' ? f.name : base.name, shots, joins: f.joins ?? {}, music: f.music ?? null, narration: f.narration && typeof f.narration.voice === 'string' ? { voice: f.narration.voice, speed: num(f.narration.speed, 1, 0.6, 1.6), volume: num(f.narration.volume, 1, 0, 1.5) } : undefined, captions: f.captions && captionStyle.has(f.captions.style) ? { ...CAPTIONS, ...f.captions, y: num(f.captions.y, 0.66, 0, 1), size: num(f.captions.size, 1, 0.4, 2) } : undefined, fps: f.fps === 30 || f.fps === 60 ? f.fps : 24, edit: f.edit ? { punch: num(f.edit.punch, 0, 0, 1), hits: num(f.edit.hits, 0, 0, 1) } : undefined, overlay: f.overlay ? { handle: typeof f.overlay.handle === 'string' ? f.overlay.handle.slice(0, 40) : '', bar: !!f.overlay.bar } : undefined };
 }

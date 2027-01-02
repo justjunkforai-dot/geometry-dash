@@ -3,7 +3,10 @@
  * a body that document accepts. Pure functions: nothing here knows any model by name.
  */
 import type { GenerateRequest, ModelDetail, ModelParam, ModelSummary, Task } from '../../src/engine/types.ts';
+import { tidy } from '../../src/engine/stock/common.ts';
 import { Problem } from '../problem.ts';
+
+export { tidy };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Node = Record<string, any>;
@@ -350,15 +353,6 @@ export function labelOf(name: string): string {
   const words = name.replace(/^(enable|use|num)_(?=.)/, '').replace(/_switch$/, '').split('_').filter(Boolean).map((w) => WORDS[w] ?? w);
   const label = words.join(' ');
   return label.charAt(0).toUpperCase() + label.slice(1);
-}
-
-/** Provider text, tidied so it reads like ours. */
-export function tidy(text: string, limit = 240): string {
-  const flat = text.replace(/\s*\u2014\s*/g, ', ').replace(/\u2013/g, '-').replace(/[*`]/g, '').replace(/\s+/g, ' ').trim();
-  if (flat.length <= limit) return flat;
-  const cut = flat.slice(0, limit);
-  const stop = cut.lastIndexOf('. ');
-  return stop > limit / 2 ? cut.slice(0, stop + 1) : `${cut.slice(0, cut.lastIndexOf(' '))}...`;
 }
 
 function paramOf(f: Field): ModelParam | null {

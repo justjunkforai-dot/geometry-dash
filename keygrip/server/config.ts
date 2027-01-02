@@ -20,6 +20,11 @@ export interface Config {
   fal: { queue: string; rest: string; api: string; schema: string };
   stock: Record<StockSource, string>;
   elevenlabs: string;
+  /** Free models on this computer. Without an address of their own, the usual ones are tried. */
+  writer: { urls: string[]; model: string | null; key: string | null };
+  painter: string;
+  /** How long a browser may hear nothing before it is told that the work goes on, in milliseconds. */
+  silence: number;
   /** Milliseconds between checks on a running generation, and when to give up on it. */
   poll: { first: number; max: number; deadline: number };
 }
@@ -30,6 +35,14 @@ function origin(name: string, value: string | undefined, fallback: string): stri
   const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
   if (url.protocol !== 'https:' && !local) throw new Error(`${name} must start with https://`);
   return url.origin;
+}
+
+/** Another computer at home is fine when the person names it, so plain HTTP is too. A "/v1" at the end is how many apps print it. */
+function local(name: string, value: string): string {
+  let url: URL;
+  try { url = new URL(value); } catch { throw new Error(`${name} must be an address such as http://127.0.0.1:11434, not "${value}".`); }
+  if (!/^https?:$/.test(url.protocol)) throw new Error(`${name} must start with http:// or https://`);
+  return `${url.protocol}//${url.username ? `${url.username}:${url.password}@` : ''}${url.host}${url.pathname}`.replace(/\/+$/, '').replace(/\/v1$/, '');
 }
 
 function positive(name: string, value: string | undefined, fallback: number): number {
@@ -64,6 +77,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       nasa: origin('NASA_URL', env.NASA_URL, 'https://images-api.nasa.gov'),
     },
     elevenlabs: origin('ELEVENLABS_URL', env.ELEVENLABS_URL, 'https://api.elevenlabs.io'),
+    writer: {
+      // Ollama and LM Studio, where they listen unless told otherwise.
+      urls: env.KEYGRIP_WRITER_URL ? [local('KEYGRIP_WRITER_URL', env.KEYGRIP_WRITER_URL)] : ['http://127.0.0.1:11434', 'http://127.0.0.1:1234'],
+      model: env.KEYGRIP_WRITER_MODEL?.trim() || null, key: env.KEYGRIP_WRITER_KEY?.trim() || null,
+    },
+    silence: 20_000,
+    painter: local('KEYGRIP_PAINTER_URL', env.KEYGRIP_PAINTER_URL || 'http://127.0.0.1:7860'),
     poll: { first: 1000, max: 5000, deadline: 2 * 3600_000 },
   };
 }

@@ -19,8 +19,11 @@ import { FileButton, takeFiles, Thumb } from './Pictures.tsx';
 import { movePatch, effectPatch } from './patches.ts';
 
 type Mode = 'story' | 'template' | 'idea';
+/** Whether anyone is here who can plan a shot list. */
+function usePlanner() { const status = useLibrary((s) => s.status), [here, set] = useState(false); useEffect(() => { let live = true; void claudeHere().then((c) => { if (live) set(!!c); }); return () => { live = false; }; }, []); return here || !!status?.claude || !!status?.local?.writer; }
+
 export function DirectorDialog() {
-  const film = useFilm((s) => s.film), assets = useLibrary((s) => s.assets), [mode, setMode] = useState<Mode>('story');
+  const film = useFilm((s) => s.film), assets = useLibrary((s) => s.assets), planner = usePlanner(), [mode, setMode] = useState<Mode>('story');
   const [pictures, setPictures] = useState<string[]>(() => (useFilm.getState().untouched ? SAMPLES.slice(0, 6).map((s) => `sample:${s.id}`) : [...new Set(film.shots.map((s) => s.source))])), close = () => ui({ dialog: null });
   const pick = (s: string) => setPictures((p) => (p.includes(s) ? p.filter((x) => x !== s) : [...p, s]));
   const open = async (make: Promise<import('../../engine/types.ts').Film>, story = false) => { try { openFilm(await make, false); close(); ui({ view: 'studio', loop: 'film', join: null, ...(story ? { panel: 'script' as const, script: 'lines' as const } : { panel: 'moves' as const }) }); if (story) { void setSound(true, false); playWhenSpoken(); toast('Your film is on the timeline. It plays as soon as it has been spoken.'); } else { play(); toast('Your film is on the timeline. Everything in it can be changed.', { action: { label: 'Turn sound on', run: () => void setSound(true) } }); } } catch (e) { problem(e); } };
@@ -29,9 +32,11 @@ export function DirectorDialog() {
         <div className="pick-row">{[...assets.map((a) => ({ source: `asset:${a.id}`, label: a.name, node: <Thumb asset={a} /> })), ...SAMPLES.map((s) => ({ source: `sample:${s.id}`, label: s.label, node: <span className="thumb"><img src={sampleUrl(s.id)} alt="" loading="lazy" /></span> }))].map((x) => { const n = pictures.indexOf(x.source); return <button key={x.source} type="button" className="pick-item" aria-pressed={n >= 0} aria-label={x.label} title={x.label} onClick={() => pick(x.source)}>{x.node}{n >= 0 && <b>{n + 1}</b>}</button>; })}</div>
       </section>
   );
+  // A shot list has to be written by somebody, so it is only offered when somebody is here.
+  const tabs = ([['story', 'Story with a voice'], ['template', 'Template'], ['idea', 'Shot list']] as const).filter(([id]) => id !== 'idea' || planner);
   return (
     <DialogBox title="Make a film" wide onClose={close}>
-      <div className="tabs" role="tablist">{([['story', 'Story with a voice'], ['template', 'Template'], ['idea', 'Shot list']] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => setMode(id)}>{label}</button>)}</div>
+      <div className="tabs" role="tablist">{tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => setMode(id)}>{label}</button>)}</div>
       {mode !== 'story' && picks}
       {mode === 'story' ? <StoryMaker pictures={pictures} picks={picks} onMake={(f) => void open(f, true)} /> : mode === 'template' ? <Templates pictures={pictures} onMake={open} /> : <Idea pictures={pictures} onMake={open} />}
     </DialogBox>
@@ -63,9 +68,9 @@ Find the one idea worth watching. Open on something that stops a thumb, let ever
 async function plan(idea: string, count: number | undefined, aspect: string, signal: AbortSignal): Promise<Plan> {
   const menu = (l: { id: string; label: string; hint: string }[]) => l.map(({ id, label, hint }) => ({ id, label, hint }));
   const moves = menu(LOCAL_MOVES), effects = menu(EFFECTS), looks = menu(LOOKS);
-  if (useLibrary.getState().status?.claude) return api<Plan>('api/director', { json: { idea, count, aspect, moves, effects, looks }, signal });
+  const { status } = useLibrary.getState(); if (status?.claude || status?.local?.writer) return api<Plan>('api/director', { json: { idea, count, aspect, moves, effects, looks }, signal });
   const sample = await claudeHere();
-  if (!sample) throw new Error('No Claude is connected. Add an API key under Keys, or use a template.');
+  if (!sample) throw new Error('Nobody is here to plan this. Use a template, or a story.');
   const list = (l: typeof moves) => l.map((m) => `${m.id}: ${m.label}. ${m.hint}`).join('\n');
   const answer = (await sample.json(`${BRIEF}\n\nReply with JSON only: {"title":string,"logline":string,"shots":[{"title":string,"picture":string,"action":string,"move":id,"effect":id or null,"look":id,"duration":seconds}]}\n${count ? `Plan exactly ${count} shots.` : 'Plan as many shots as the idea needs, up to 10.'} The frame is ${aspect}.\n\nMoves:\n${list(moves)}\n\nEffects:\n${list(effects)}\n\nLooks:\n${list(looks)}\n\nThe idea, written by the person:\n${idea}`, { signal })) as Partial<Plan>;
   const shots = (Array.isArray(answer?.shots) ? answer.shots : []).slice(0, 12).map((s) => ({ title: String(s.title ?? ''), picture: String(s.picture ?? ''), action: String(s.action ?? ''), move: moveById.get(s.move)?.pose ? s.move : 'dolly-in', effect: s.effect && effectById.has(s.effect) ? s.effect : null, look: lookById.has(s.look) ? s.look : 'none', duration: Math.min(12, Math.max(1, Number(s.duration) || 3)) }));
@@ -74,10 +79,9 @@ async function plan(idea: string, count: number | undefined, aspect: string, sig
 }
 
 function Idea({ pictures, onMake }: { pictures: string[]; onMake: (f: ReturnType<typeof fromPlan>) => void }) {
-  const status = useLibrary((s) => s.status), assets = useLibrary((s) => s.assets), jobs = useLibrary((s) => s.jobs), [here, setHere] = useState<boolean | null>(null), [idea, setIdea] = useState(''), [shape, setShape] = useState<Aspect>('16:9'), [score, setScore] = useState('pulse');
+  const status = useLibrary((s) => s.status), assets = useLibrary((s) => s.assets), jobs = useLibrary((s) => s.jobs), [idea, setIdea] = useState(''), [shape, setShape] = useState<Aspect>('16:9'), [score, setScore] = useState('pulse');
   const [own, setOwn] = useState(true), [working, setWorking] = useState<AbortController | null>(null), [made, setMade] = useState<Plan | null>(null), [orders, setOrders] = useState<(string | null)[] | null>(null);
-  useEffect(() => { let live = true; void claudeHere().then((s) => { if (live) setHere(!!s); }); return () => { live = false; }; }, []);
-  const ready = !!status?.claude || !!here, canPaint = !!status?.fal, usePictures = own || !canPaint;
+  const canPaint = !!status?.fal || !!status?.local?.painter, usePictures = own || !canPaint;
   const names = pictures.map((p) => (p.startsWith('sample:') ? sampleById.get(p.slice(7))?.label : assets.find((a) => `asset:${a.id}` === p)?.name) ?? 'Photo');
   const ask = async () => {
     const c = new AbortController(); setWorking(c); setOrders(null);
@@ -94,13 +98,11 @@ function Idea({ pictures, onMake }: { pictures: string[]; onMake: (f: ReturnType
     } catch (e) { problem(e); setOrders(null); }
   };
   const painted = useMemo(() => orders?.map((id) => jobs.find((j) => j.id === id)) ?? [], [orders, jobs]), done = orders !== null && painted.length > 0 && painted.every((j) => j?.status === 'done' && j.assets[0]), failed = painted.find((j) => j?.status === 'failed');
-  if (here === null && !status?.claude) return <p className="fine">Looking for Claude</p>;
-  if (!ready) return <div className="empty"><strong>The Director needs Claude</strong><p>{status ? 'Add a Claude API key, and describing a film gives you a full shot list.' : 'Run Keygrip on your own computer with a Claude API key, or open this page inside Claude. Templates work without it.'}</p>{status && <Button kind="primary" onClick={() => ui({ dialog: 'keys' })}>Add a key</Button>}</div>;
   return (
     <div className="idea">
       <label className="field"><span>What is it about?</span><textarea rows={3} value={idea} maxLength={4000} placeholder="A lighthouse keeper sees a light answer from the open sea" onChange={(e) => setIdea(e.target.value)} /></label>
       <div className="idea-row"><Choice label="Frame" value={shape} options={SHAPES.filter((s) => s.value !== 'source').map((s) => ({ value: s.value, label: s.label }))} onChange={setShape} /><Choice label="Music" value={score} options={[...SCORES.map((s) => ({ value: s.id, label: s.label })), { value: '', label: 'None' }]} onChange={setScore} /></div>
-      {canPaint && <Toggle label="Use my pictures" hint="Otherwise an image model makes each frame, billed by fal" checked={own} onChange={setOwn} />}
+      {canPaint && <Toggle label="Use my pictures" hint={status?.local?.painter ? 'Otherwise each frame is made on this computer' : 'Otherwise an image model makes each frame, billed by fal'} checked={own} onChange={setOwn} />}
       <div className="row"><Button kind={made ? 'plain' : 'primary'} icon="slate" disabled={!idea.trim() || !!working || (usePictures && !pictures.length)} onClick={() => void ask()}>{working ? 'Planning' : made ? 'Plan again' : 'Plan the shots'}</Button>{working && <Button kind="quiet" onClick={() => working.abort()}>Stop</Button>}</div>
       {made && (
         <div className="plan">

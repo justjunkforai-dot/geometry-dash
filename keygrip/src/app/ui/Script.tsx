@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ACCENTS, CAPTION_STYLES, CAPTIONS, restingHeight } from '../../engine/captions.ts';
+import { cardText } from '../../engine/cards.ts';
 import { layout, newFilm } from '../../engine/film.ts';
 import { plainLine, splitScript } from '../../engine/narration.ts';
 import { VOICES } from '../../engine/voice/voices.ts';
@@ -9,12 +10,13 @@ import { filmAspect } from '../play/frame.ts';
 import { wake } from '../play/sound.ts';
 import { seek, setSound } from '../play/player.ts';
 import { retryVoice, sayOnce, SILENT, stateOf, timingFor, useVoice, voiceOf } from '../play/voice.ts';
-import { blankShot, removeShot, select, useFilm } from '../state/film.ts';
+import { blankShot, removeShot, select, useFilm, useShot } from '../state/film.ts';
 import { api, assetOf, useLibrary } from '../state/library.ts';
 import { sampleUrl } from '../state/samples.ts';
-import { layScript, mergeLine, setCaptions, setLine, setNarration, splitLine } from '../state/script.ts';
-import { problem, ui, useUi } from '../state/ui.ts';
+import { findMoments, isCard, layScript, mergeLine, setCaptions, setCard, setEdit, setLine, setNarration, setOverlay, splitLine } from '../state/script.ts';
+import { problem, toast, ui, useUi } from '../state/ui.ts';
 import { Button, Empty, seconds, Slider, Toggle } from './controls.tsx';
+import { EnergyFields } from './Formats.tsx';
 import { Thumb } from './Pictures.tsx';
 
 export function ScriptPanel() {
@@ -22,8 +24,8 @@ export function ScriptPanel() {
   if (!any) return <Empty title="Start with a story"><p>Write or paste a script, and every line becomes a shot with its own picture.</p><Button kind="primary" icon="slate" onClick={() => ui({ dialog: 'director' })}>Make a film</Button></Empty>;
   return (
     <div className="library script">
-      <div className="tabs script-tabs" role="tablist" aria-label="Script">{([['lines', 'Lines'], ['voice', 'Voice'], ['captions', 'Captions']] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={part === id} onClick={() => ui({ script: id })}>{label}</button>)}</div>
-      {part === 'lines' ? <Lines /> : part === 'voice' ? <VoicePart /> : <CaptionsPart />}
+      <div className="tabs script-tabs" role="tablist" aria-label="Script">{([['lines', 'Lines'], ['voice', 'Voice'], ['captions', 'Captions'], ['energy', 'Energy']] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={part === id} onClick={() => ui({ script: id })}>{label}</button>)}</div>
+      {part === 'lines' ? <Lines /> : part === 'voice' ? <VoicePart /> : part === 'captions' ? <CaptionsPart /> : <EnergyPart />}
     </div>
   );
 }
@@ -123,23 +125,41 @@ export function VoiceList({ value, speed, onPick }: { value: string; speed: numb
 }
 
 function VoicePart() {
-  const film = useFilm((s) => s.film), n = voiceOf(film), server = useLibrary((s) => s.status);
+  const film = useFilm((s) => s.film), n = voiceOf(film);
   return (
     <div className="panel-scroll">
       <div className="pair"><Slider label="Pace" value={n.speed} min={0.75} max={n.voice.startsWith('eleven:') ? 1.2 : 1.35} step={0.05} reset={1} from={1} show={(v) => `${v.toFixed(2)}×`} onChange={(speed) => setNarration({ speed }, 'speed')} />
         <Slider label="Volume" value={n.volume} min={0} max={1.4} step={0.05} reset={1} show={(v) => `${Math.round(v * 100)}%`} onChange={(volume) => setNarration({ volume }, 'volume')} /></div>
       <VoiceList value={n.voice} speed={n.speed} onPick={(voice) => setNarration({ voice })} />
-      <p className="fine">These voices run on this device and cost nothing.{server && !server.elevenlabs && <> Add an ElevenLabs key under <button type="button" className="link" onClick={() => ui({ dialog: 'keys' })}>Keys</button> for more voices, or your own.</>}</p>
+      <p className="fine">These voices run on this device and cost nothing.</p>
+    </div>
+  );
+}
+
+/* ---- Energy ---- */
+
+/** Everything the edit adds to the shots: hits, big words, and what stays on screen. */
+function EnergyPart() {
+  const film = useFilm((s) => s.film), shot = useShot(), card = shot?.titles.find(isCard), [draft, setDraft] = useState<string | null>(null), spoken = film.shots.some((s) => s.line);
+  useEffect(() => setDraft(null), [shot?.id]);
+  const put = () => { if (draft !== null && shot) setCard(shot.id, draft); setDraft(null); };
+  return (
+    <div className="panel-scroll">
+      <EnergyFields edit={film.edit ?? { punch: 0, hits: 0 }} onEdit={(p) => setEdit(p)} overlay={film.overlay ?? { handle: '', bar: false }} onOverlay={(p) => setOverlay(p)} />
+      {shot && <label className="field"><span>Big word on this shot</span><input value={draft ?? (card ? cardText(card) : '')} maxLength={18} placeholder="10 SECONDS" spellCheck={false} onChange={(e) => setDraft(e.target.value)} onBlur={put} onKeyDown={(e) => { if (e.key === 'Enter') put(); e.stopPropagation(); }} /></label>}
+      {spoken && <Button onClick={() => { const n = findMoments(); toast(n ? `${n} moments marked.` : 'Nothing new to mark. Put *stars* around a word to stress it.'); }}>Find the big moments</Button>}
+      <p className="fine">Zooms and hits land on words with *stars* around them, on cuts and on big words. Finding the big moments marks them in the script for you: numbers, times, and the word a line ends on.</p>
     </div>
   );
 }
 
 /* ---- Captions ---- */
 
+const TILE: Record<CaptionStyle, number> = { punch: 1.7, marker: 2.3, single: 1.9, karaoke: 2.3, tape: 2.6, quiet: 2.5 };
 /** A looping sample of one caption style, drawn by the same code as the film. */
 function StyleTile({ style, accent, on, onPick }: { style: (typeof CAPTION_STYLES)[number]; accent: string; on: boolean; onPick: () => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const demo = useMemo((): Film => { const f = { ...newFilm(), narration: { voice: SILENT, speed: 1, volume: 1 }, captions: { ...CAPTIONS, style: style.id, accent, y: 0.5, size: style.id === 'quiet' || style.id === 'karaoke' ? 1.9 : 1.45 }, shots: [{ ...blankShot('demo'), id: `demo-${style.id}`, line: 'Nobody had opened this *door* in ninety years.' }] }; return { ...f, shots: [{ ...f.shots[0], duration: timingFor(f)(f.shots[0])!.duration + 0.5 }] }; }, [style.id, accent]);
+  const demo = useMemo((): Film => { const f = { ...newFilm(), narration: { voice: SILENT, speed: 1, volume: 1 }, captions: { ...CAPTIONS, style: style.id, accent, y: 0.5, size: TILE[style.id] }, shots: [{ ...blankShot('demo'), id: `demo-${style.id}`, line: 'Nobody had opened this *door* in ninety years.' }] }; return { ...f, shots: [{ ...f.shots[0], duration: timingFor(f)(f.shots[0])!.duration + 0.5 }] }; }, [style.id, accent]);
   useEffect(() => {
     const c = ref.current!, g = c.getContext('2d')!, dpr = Math.min(2, devicePixelRatio || 1), lay = layout(demo), still = matchMedia('(prefers-reduced-motion: reduce)').matches; let id = 0;
     const draw = (now: number) => { const w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr); if (w && (c.width !== w || c.height !== h)) { c.width = w; c.height = h; } g.clearRect(0, 0, c.width, c.height); drawCaptions(g, demo, lay, still ? 1.3 : (now / 1000) % lay.total, c.width, c.height); if (!still) id = requestAnimationFrame(draw); };
