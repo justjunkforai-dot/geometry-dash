@@ -1,6 +1,6 @@
 # The whole film in one place: which world a shot plays in, what moves in it, and how it is lit.
 import sys, os, json, math, time; D = os.path.dirname(os.path.abspath(__file__)) + '/'; sys.path.insert(0, D)
-import bpy, numpy as np; from mathutils import Vector, Matrix, Quaternion; import kit, people, town, ruin, cloud, weather as W; from kit import node, calc
+import bpy, numpy as np; from mathutils import Vector, Matrix, Quaternion; import kit, people, town, ruin, cloud, weather as W, moves, show; from reel import Reel; from kit import node, calc
 B = lambda p: Vector((p[0], -p[2], p[1])); MOUTH = np.array((-.20, -1.02, .50)); SCALE = .82
 DAY = {'street', 'umbrella', 'never', 'last', 'shut', 'hat', 'hiccup', 'tiny', 'idont', 'tag', 'tears', 'again'}; VOID = {'earth', 'jupiter', 'sun', 'galaxy', 'nothing'}; BROKEN = {'pour', 'witness', 'bend', 'waitwait', 'cling'}
 SINCE = dict(pour=(1.5, 2.1), witness=(3.9, 1.2), bend=(7.4, 1.), waitwait=(11., 1.), cling=(9.5, 1.))  # how long the street has been coming apart when the shot starts
@@ -18,7 +18,9 @@ def card():
             CARD[:] = [kind, mine[0].name]; return 'GPU'
     raise SystemExit('NO CARD: Blender found no graphics card that it can render with.')
 def start(w, h, samples, device='CPU'):
-    bpy.ops.wm.read_factory_settings(use_empty=True); people.made.clear(); people.HAIR.clear(); s = bpy.context.scene; s.render.engine = 'CYCLES'; c = s.cycles; c.device = card() if device == 'GPU' else 'CPU'; c.samples = samples; c.use_denoising = True; c.adaptive_threshold = .02; c.max_bounces = 6; c.diffuse_bounces = 3; c.volume_bounces = 2; c.transparent_max_bounces = 16; c.sample_clamp_indirect = 4; c.caustics_reflective = c.caustics_refractive = False; c.blur_glossy = .5
+    bpy.ops.wm.read_factory_settings(use_empty=True); people.made.clear(); people.HAIR.clear(); s = bpy.context.scene; s.render.engine = 'CYCLES'; c = s.cycles; c.device = card() if device == 'GPU' else 'CPU'; c.samples = samples; c.use_denoising = True;
+    if device == 'GPU' and hasattr(c, 'denoising_use_gpu'): c.denoising_use_gpu = True
+    c.adaptive_threshold = .02; c.max_bounces = 6; c.diffuse_bounces = 3; c.volume_bounces = 2; c.transparent_max_bounces = 16; c.sample_clamp_indirect = 4; c.caustics_reflective = c.caustics_refractive = False; c.blur_glossy = .5
     s.render.resolution_x, s.render.resolution_y = w, h; s.view_settings.view_transform = 'AgX'; s.view_settings.look = 'AgX - Medium High Contrast'; s.render.image_settings.file_format = 'PNG'; s.render.use_motion_blur = True; s.render.motion_blur_shutter = .4; s.render.motion_blur_position = 'START'; s.frame_set(1); return s
 def under(objs, scene):
     """The town was built for itself; here it finds its place in the film."""
@@ -98,10 +100,11 @@ def heavens(shot, t, d, mouth, step=0.):
     else: o = spun(shot, Q, s, [kit.tinted(shot, .55, coat=.1)], col, k, R, two); sun((-.72, -.62, -.30), 7.5, (1., .95, .88)); sun((.8, .9, -.1), .5, (.35, .5, 1.))
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=5, radius=rad * .925 * max(.004, 1 - max(0., (t - .42) / .58) ** 1.9), location=C + (mouth - C) * max(0., (t - .62) / .38) ** 2.4 * .8); q = bpy.context.object; m, tr, bs = kit.mat('core'); bs.inputs['Base Color'].default_value = (.01, .006, .005, 1); ns = node(tr, 'ShaderNodeTexNoise', i_Scale=7., i_Detail=10., i_Roughness=.68, i_Distortion=.6); tc = node(tr, 'ShaderNodeTexCoord'); tr.links.new(tc.outputs['Generated'], ns.inputs['Vector']); rp = W.ramp(tr, ns.outputs[0], {'earth': [(.40, (.02, .0015, 0.)), (.50, (.55, .035, .004)), (.57, (1.6, .30, .03)), (.66, (4., 1.9, .5))], 'jupiter': [(.40, (.001, .002, .02)), (.50, (.02, .06, .55)), (.57, (.10, .45, 1.9)), (.66, (1.2, 2.6, 4.5))], 'sun': [(.38, (.9, .05, .002)), (.52, (2.4, .34, .02)), (.68, (8., 4., .9))]}[shot]); tr.links.new(rp, bs.inputs['Emission Color']); bs.inputs['Emission Strength'].default_value = {'earth': 3.2, 'jupiter': 2.6, 'sun': .8}[shot]; q.data.materials.append(m); point(Vector(mouth) + Vector((0, 0, .4)), 40, {'earth': (.4, .7, 1.), 'jupiter': (1., .7, .45), 'sun': (1., .6, .25)}[shot], .25)
 # ---------- one picture ----------
+def focus_on(shot, eye, hero, at, focus): return focus if shot == 'click' and focus else (at - eye).length if shot in ('hat', 'tiny', 'tag', 'umbrella') or shot in moves.AIR else max(.12, (hero + Vector((0, .12, 0)) - eye).length)
 class Stage:
     """The part of a shot that stands still is built once, everything else for every picture."""
     def __init__(self, shot, w, h, samples, device='CPU'):
-        self.s = start(w, h, samples, device); self.shot = shot; self.im = kit.atlas(); self.parts = None; self.day = shot in DAY; self.s.render.motion_blur_shutter = .16 if shot in BROKEN else .2 if shot in VOID else .4; W_line.clear()
+        self.s = start(w, h, samples, device); self.shot = shot; self.im = kit.atlas(); self.parts = None; self.day = shot in DAY; self.shutter = .2 if shot in BROKEN else .24 if shot in VOID else .42; W_line.clear()
         if shot in VOID: under([pillar(self.im)], self.s); self.fixed = set(bpy.data.objects); return
         before = set(self.s.objects)
         if shot in BROKEN: P = town.street(self.im, broken=lambda P: P[:, 1] < 13, quay=-3); self.parts = {k: ruin.Apart(o, p, 1) for k, (o, p) in P.items()}; deep(self.im)
@@ -118,26 +121,27 @@ class Stage:
         global GLOW; GLOW = .28 if self.shot == 'cling' else 1.
         """d: the moment from the browser, t: seconds into the shot, whole: how long the shot is."""
         self.clear(); s, shot = self.s, self.shot; self.t = t; a = d['aim']; w = d['weather']; eye, at, fov, lens, focus = B(a['eye']), B(a['at']), a['fov'], a['lens'], a.get('focus'); a2 = (d2 or d)['aim']; eye2, at2 = B(a2['eye']), B(a2['at']); mouth = glob(MOUTH) if not d.get('um') or shot not in VOID else B(np.array(d['um'][12:15]) + np.array(d['um'][4:7]) * .74); self.mouth = mouth; s.view_settings.exposure = .25; flash = d.get('flash') or 0.; hero = B([d['hero']['head'][i] for i in (12, 13, 14)]) if d.get('hero') else Vector((0, 2.2, 1.2)); um = d.get('um')
-        mine = {'bend': lambda k: (Vector((-.95 + .2 * k, -2.6 + .35 * k, .95)), Vector((.1, 9., 4.2))), 'pour': lambda k: (Vector((1.0 - .25 * k, 7.5 - .8 * k, .95 + .15 * k)), Vector((.05, 2.3, 1.5 + .2 * k)))}.get(shot)
-        if mine: (eye, at), (eye2, at2) = mine(t / whole), mine((t + (1 / 24 if d2 else 0)) / whole); fov, lens, focus = (66, lens, focus) if shot == 'bend' else (62, .004, 4.5)
-        people.SHINE = .45 if self.day else 1.; W.DAY = self.day; people.bring(d, two=d2); v = (at - eye).normalized(); r = v.cross(Vector((0, 0, 1))).normalized(); P = lambda x, y, z: hero + r * x + Vector((0, 0, y)) - v * z; A = town.area; near = (hero - eye).length < 6.5 and bool(d.get('hero')); facing = near and (hero - eye).normalized().dot(Vector((0, -1, 0))) > .2
+        base, base2 = (eye, at, fov, a.get('roll')), (eye2, at2, a2['fov'], a2.get('roll')); moves.NEXT or moves.chain(list(json.load(open(D + 'beats.json')))); step = 1 / 24 if d2 else 0; hero2 = B([d2['hero']['head'][i] for i in (12, 13, 14)]) if d2 and d2.get('hero') else hero
+        eye, at, fov, roll, fast = moves.view(shot, t, whole, hero, base); eye2, at2, fov2, roll2, _ = moves.view(shot, t + step, whole, hero2, base2); s.render.motion_blur_shutter = max(self.shutter, .75 * fast); aimed = base[1] - base[0]; film = np.array([eye.x, eye.z, -eye.y])
+        people.SHINE = .45 if self.day else 1.; W.DAY = self.day; people.bring(d, two=d2); v = aimed.normalized(); r = v.cross(Vector((0, 0, 1))).normalized(); P = lambda x, y, z: hero + r * x + Vector((0, 0, y)) - v * z; A = town.area; near = (hero - base[0]).length < 6.5 and bool(d.get('hero')); facing = near and (hero - base[0]).normalized().dot(Vector((0, -1, 0))) > .2
         if shot in VOID:
             if shot == 'nothing': W.sky_black(); A(P(-1.9, 1.3, 1.2), hero, 95, (.80, .88, 1.), .8); A(P(1.7, 1.4, -1.8), hero, 260, (.60, .55, 1.), .5); A(P(-1.6, .9, -1.9), hero, 200, (.50, .66, 1.), .4); point(Vector(mouth) + Vector((0, 0, .15)), 26, (.45, .36, 1.), .15)
             else: heavens(shot, t / whole, d, mouth, 1 / 24 / whole if d2 else 0.); c = {'earth': (.55, .75, 1.), 'jupiter': (1., .78, .55), 'sun': (1., .62, .28), 'galaxy': (.62, .62, 1.)}[shot]; A(P(-1.7, .9, 1.5), hero, 24, (.8, .88, 1.), .9); A(P(1.6, 1.7, -1.7), hero, 80, c, .35); A(P(-1.6, 1.7, -1.7), hero, 80, c, .35)
         elif self.day:
             black = shot == 'shut' and t < .5; dim = {'last': min(1., t / 1.6)}.get(shot, 0.); tears = shot == 'tears'
-            if black: W.sky_black(); [setattr(o, 'hide_render', True) for o in self.fixed if o.type != 'EMPTY' and o.type != 'CAMERA']; A(P(-1.9, 1.3, 1.2), hero, 150, (.80, .88, 1.), .8); A(P(1.7, 1.4, -1.8), hero, 420, (.60, .55, 1.), .5)
+            if black: W.sky_black(); [setattr(o, 'hide_render', True) for o in self.fixed if o.type != 'EMPTY' and o.type != 'CAMERA']; A(P(-.6, .5, 2.2), hero, 34, (1., .92, .84), 1.2); A(P(-1.9, 1.3, 1.2), hero, 260, (.80, .88, 1.), .8); A(P(1.7, 1.4, -1.8), hero, 420, (.60, .55, 1.), .5)
             else:
                 [setattr(o, 'hide_render', False) for o in self.fixed]; W.sky_day(1.15 * (1 - .82 * dim), dim); sun((.36, -.66, -.72), 7.5 * (1 - .95 * dim), (1., .82, .58), .012); s.view_settings.exposure = 1.15 - .5 * dim
                 if near: A(P(-1.3, .5, 1.3), hero, 16 if facing else 5, (1., .93, .84), .9); A(P(1.5, 1.1, -1.6), hero, 26 + 60 * dim, (1., .78, .50) if dim < .5 else (.5, .68, 1.), .8)
                 if eye.y < at.y: self.coast(d, t, False)
                 u = w.get('drip')
-                if u: W.rain(dict(u, uSize=.30), 760, eye=a['eye']); W.crowns((u['uAt'][0], 0, u['uAt'][2]), u['uBox'][0] * .45, d['T'], 1., 60)
-                if w.get('rain'): W.rain(w['rain'], 7000, eye=a['eye'])
+                if u: W.rain(dict(u, uSize=.30), 760, eye=film); W.crowns((u['uAt'][0], 0, u['uAt'][2]), u['uBox'][0] * .45, d['T'], 1., 60)
+                if w.get('rain'): W.rain(w['rain'], 7000, eye=film)
                 if d.get('tiny'): cloud.being(d['tiny'], 'tiny', d['T'], power=.7, body_colour=(.97, .98, 1.), glow_colour=(.80, .90, 1.))
                 town.fog(.0035, (1., .86, .68))
         else:
             broken = shot in BROKEN; sea = eye.y < at.y - 1; whirl = broken and not sea
+            if shot == 'snap': sea = (at - eye).normalized().y > -.35; self.back = getattr(self, 'back', None) or Reel('open').moment(20); d = dict(d, storm=self.back['storm']); w = dict(w, wave=self.back['weather']['wave']); d['weather'] = w
             if whirl: W.sky_whirl(.85, -d['T'] * .5); s.view_settings.exposure = .45
             else: W.sky_storm(flash, .75)
             if broken: self.ruins(shot, t, eye, hero, bool(d2)); W.sky_whirl(.8, -d['T'] * .5) if shot == 'cling' else None; point(mouth + Vector((0, 0, .16)), 170, (.34, .30, 1.), .18); point(mouth + Vector((0, 0, 1.5)), 150, (.42, .40, 1.), .3); point(mouth + Vector((0, -4, 7.5)), 4600, (.50, .66, 1.), .8); point(mouth + Vector((-.3, -.6, -3.2)), 420, (.36, .30, 1.), .5); point(mouth + Vector((3.4, .2, 3.2)), 700, (1., .55, .24), .5)
@@ -147,12 +151,17 @@ class Stage:
             if sea: self.coast(d, t, True, flash)
             if d.get('storm') and not sea: k = np.array(d['storm']['at']); k[:12] *= .5; k[13] += .17; cloud.being(dict(d['storm'], at=k.tolist()), 'storm', d['T'], voxel=.05, power=.5)
             u = w.get('rain')
-            if u and not broken: W.rain(u, 9000, eye=a['eye'], clear=((0, -2.2), 1.15, 2.05) if shot in ('snap', 'turn', 'upside', 'iknow') else None); W.crowns((eye.x, 0, -(eye.y * .4 + hero.y * .6)), 5., d['T'], 1. if u['uSpeed'] > 0 else 0., 420)
+            if u and not broken: W.rain(u, 9000, eye=film, clear=((0, -2.2), 1.15, 2.05) if shot in ('snap', 'turn', 'upside', 'iknow') else None); W.crowns((eye.x, 0, -(eye.y * .4 + hero.y * .6)), 5., d['T'], 1. if u['uSpeed'] > 0 else 0., 420)
             if w.get('ring'): W.ring(w['ring']['u']['uR'] * 1.0, w['ring']['u']['uPower'])
             if flash > .02: sun((.3, -.5, -.9), 9 * flash, (.66, .80, 1.), .05)
             town.fog(.0035 if broken else .006, (.55, .60, 1.) if broken else (.62, .74, 1.))
-        cam = bpy.data.cameras.new('cam'); co = W.put(bpy.data.objects.new('cam', cam)); s.camera = co; cam.sensor_fit = 'VERTICAL'; cam.sensor_height = 24; put = lambda e, g, roll: Matrix.Translation(e) @ ((g - e).to_track_quat('-Z', 'Y') @ Quaternion((0, 0, 1), -(roll or 0))).to_matrix().to_4x4(); W.drive(co, put(eye, at, a.get('roll')), put(eye2, at2, a2.get('roll'))); cam.lens = 12 / math.tan(math.radians(fov) / 2); cam.clip_end = 900; cam.clip_start = .03
-        if lens: cam.dof.use_dof = True; cam.dof.focus_distance = focus or (at - eye).length; cam.dof.aperture_fstop = max(.8, cam.lens / 1000 / (2 * lens))
+        show.bring(shot, t, step, hero)
+        cam = bpy.data.cameras.new('cam'); co = W.put(bpy.data.objects.new('cam', cam)); s.camera = co; cam.sensor_fit = 'VERTICAL'; cam.sensor_height = 24; put = lambda e, g, roll: Matrix.Translation(e) @ ((g - e).to_track_quat('-Z', 'Y') @ Quaternion((0, 0, 1), -(roll or 0))).to_matrix().to_4x4(); W.drive(co, put(eye, at, roll), put(eye2, at2, roll2)); cam.lens = 12 / math.tan(math.radians(fov) / 2)
+        if abs(fov2 - fov) > .02:
+            for f, q in ((1, fov), (2, fov2)): cam.lens = 12 / math.tan(math.radians(q) / 2); cam.keyframe_insert('lens', frame=f)
+            W.straight(cam)
+        cam.clip_end = 900; cam.clip_start = .03
+        if lens: cam.dof.use_dof = True; cam.dof.focus_distance = focus_on(shot, eye, hero, at, focus); cam.dof.aperture_fstop = max(.8, cam.lens / 1000 / (2 * lens))
     def coast(self, d, t, night, flash=0.):
         w = d['weather']; T = d['T']; u = w.get('wave'); W.sea(T, 1. if night else .35, 1. if night else .2); lighthouse(self.im, T, night and self.shot != 'bend')
         if self.shot == 'bend': W.rope(T, self.mouth, tail=.34 * max(0, self.t - .3))
@@ -167,7 +176,7 @@ class Stage:
     def ruins(self, shot, t, eye, hero, blur=False):
         q = SINCE[shot][0] + SINCE[shot][1] * t; m = MOUTH
         for k, o in self.parts.items(): far = np.hypot(o.P[:, 0] - .2, o.P[:, 1] + .6); hold = (far < 1.15) * (o.P[:, 2] < 0) * 99. + (k != 'town') * .15; hold = hold + ((np.hypot(o.P[:, 0] + 4.5, o.P[:, 1] - 10.3) < 3.) * 99. if shot == 'witness' else 0.); o.o.shape_key_clear(); go = lambda q: o.drain(q, m, thin={'bend': .62, 'waitwait': .86, 'cling': .7}.get(shot, 0.), hold=hold, eye=loc(eye), mark=loc(hero if shot != 'witness' else eye + Vector((1.2, -2., 0)))); V2 = (go(q + SINCE[shot][1] / 24), co_of(o.o))[1] if blur else None; go(q); blur and W.moving(o.o, V2)
-        n = {'cling': 500, 'waitwait': 900, 'bend': 1100, 'witness': 2000}.get(shot, 5600); P, z = ruin.ribbons(m, q, n); Z, _ = ruin.ribbons(m, q - .034, n); ok = np.linalg.norm(P - Z, axis=1) < 1.2; G, H = [np.stack([-X[:, 0] * SCALE, 2.2 - X[:, 1] * SCALE, X[:, 2] * SCALE], 1)[ok] for X in (P, Z)]; W.drops('ribbons', G, H, z[ok] * .15, town.water())
+        n = {'cling': 500, 'waitwait': 900, 'bend': 1100, 'witness': 2000}.get(shot, 3400); P, z = ruin.ribbons(m, q, n); Z, _ = ruin.ribbons(m, q - .034, n); ok = np.linalg.norm(P - Z, axis=1) < 1.2; G, H = [np.stack([-X[:, 0] * SCALE, 2.2 - X[:, 1] * SCALE, X[:, 2] * SCALE], 1)[ok] for X in (P, Z)]; W.drops('ribbons', G, H, z[ok] * .15, town.water())
 def co_of(o): v = np.empty(len(o.data.vertices) * 3, np.float32); o.data.vertices.foreach_get('co', v); return v
 if __name__ == '__main__':
     # env/bin/python stage.py <w> <h> <samples> <out folder> <shot@second> ...

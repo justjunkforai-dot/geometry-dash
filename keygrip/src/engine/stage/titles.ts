@@ -47,6 +47,14 @@ function stamped(g: Ctx, text: string, t: number, d: number, w: number, h: numbe
   g.save(); g.translate(w / 2 + (noise(t * 40, 2) - 0.5) * 46 * hit * u, h * 0.155 + (noise(t * 37, 7) - 0.5) * 46 * hit * u); g.scale(1 + 0.75 * hit, 1 + 0.75 * hit); g.globalAlpha = smooth(-0.01, 0.02, t); g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = 'rgba(0,0,0,.85)'; g.shadowBlur = 40 * u; g.shadowOffsetY = 8 * u; g.fillStyle = '#ffffff'; g.fillText(text, 0, 0); g.shadowBlur = 8 * u; g.fillText(text, 0, 0);
   if (cut > 0) { g.shadowBlur = 14 * u; g.fillStyle = '#ff2b2b'; g.fillRect(-wide * 0.54, -size * 0.04, wide * 1.08 * cut, size * 0.13); } g.restore();
 }
+/** The weight of what he holds in one hand, every digit of it. Real numbers: they grow from one line to three. */
+function weighed(g: Ctx, [lead, zeros]: [number, number], t: number, d: number, w: number, h: number) {
+  const u = w / 1080, k = 1 - (1 - clamp(t / (d * 0.62))) ** 3, all = String(lead).length + zeros, real = (String(lead) + '0'.repeat(zeros)).split(''), frame = Math.floor(t * 24);
+  const text = k >= 1 ? real : real.map((c, i) => (i < Math.ceil(k * 2) && k > 0.5 ? c : String(Math.floor(Math.abs(Math.sin(frame * 12.9 + i * 78.2) * 43758.5) % 10)))).slice(0, Math.max(3, Math.ceil(all * (0.25 + 0.75 * k))));
+  const groups: string[] = []; for (let i = text.length; i > 0; i -= 3) groups.unshift(text.slice(Math.max(0, i - 3), i).join('')); const size = 62 * u, rowsOf: string[][] = [[]]; font(g, size, 800, WIDE);
+  for (const q of groups) { const last = rowsOf.at(-1)!; if (last.length === 6) rowsOf.push([q]); else last.push(q); }
+  g.save(); g.globalAlpha = smooth(0.02, 0.08, t); g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#ffffff'; g.shadowColor = 'rgba(0,0,0,.9)'; g.shadowBlur = 18 * u; const top = h * 0.262; rowsOf.forEach((row, i) => g.fillText(row.join(','), w / 2, top + i * size * 1.06)); font(g, 40 * u, 700, WIDE); g.globalAlpha *= 0.85; g.fillText('kilograms', w / 2, top + (rowsOf.length - 1) * size * 1.06 + 54 * u); g.restore();
+}
 export function drawTitles(g: Ctx, film: Film, said: Record<string, Said>, T: number, w: number, h: number): boolean {
   const { shot, from } = shotAt(film, T + 1e-4), t = T - from; let any = false;
   for (const l of lines(shot)) {
@@ -55,5 +63,6 @@ export function drawTitles(g: Ctx, film: Film, said: Record<string, Said>, T: nu
     if (l.who === 'storm') roared(g, timed(l, v), q, gone, w, h, y, (t) => { const i = Math.floor(t * 60); return v?.env[i] ?? 0; }); else if (l.who === 'rook') plain(g, l.text, q, gone, w, h, Math.min(0.76, l.y ?? 0.76), 88, '#ffffff'); else if (l.who === 'tiny') squeaked(g, l.text, q, d, gone, w, h, y); else told(g, l, timed(l, v), q, gone, w, h, y); g.restore();
   }
   if (shot.stamp) { stamped(g, shot.stamp, t, shot.d, w, h); any = true; }
+  if (shot.mass) weighed(g, shot.mass, t, shot.d, w, h);
   return any;
 }

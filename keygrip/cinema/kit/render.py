@@ -7,7 +7,7 @@ for i, x in enumerate(a):
     if x[:2] == '--' and x[2:] in o: o[x[2:]] = a[i + 1]
 w, h = map(int, o['size'].split('x')); samples, LIMIT = int(o['samples']), float(o['watts'])
 if bpy.app.version < (5, 1, 0): raise SystemExit('STOP  This needs Blender 5.3 from blender.org. This one is ' + bpy.app.version_string + '.')
-import stage, post, enc; from reel import Reel
+import stage, post, fx, enc; from reel import Reel
 HOME = os.path.dirname(os.path.dirname(A)) + os.sep; OUT = HOME + ('try' if trial else 'frames') + os.sep; os.makedirs(OUT, exist_ok=True)
 class Meter(threading.Thread):
     """Reads twice a second what the card really draws. The number on the screen is measured, not guessed."""
@@ -27,7 +27,7 @@ def save(a, path):
 def load(path): im = bpy.data.images.load(path); px = np.empty(im.size[0] * im.size[1] * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(im.size[1], im.size[0], 4)[::-1]; bpy.data.images.remove(im); return px
 def finish(raw, n, f):
     """The lens, then the words on top of it, so that they stay sharp."""
-    a = post.lens(load(raw)[..., :3], n); t = f'{A}words{os.sep}{n:05d}.png'
+    a = fx.graphics(post.lens(load(raw)[..., :3], n), n); t = f'{A}words{os.sep}{n:05d}.webp'
     if os.path.exists(t):
         q = load(t)
         if q.shape[:2] != a.shape[:2]: y, x = np.linspace(0, q.shape[0] - 1, a.shape[0]).round().astype(int), np.linspace(0, q.shape[1] - 1, a.shape[1]).round().astype(int); q = q[y][:, x]
@@ -46,9 +46,9 @@ for k, (shot, i, n) in enumerate(work):
     # Gentle: after every picture the card rests for at least half as long as it worked, and longer when it runs hot.
     rest = max(0., (t2 - t1) * .5 - (t3 - t2)) + (6. if meter.hot > 76 else 0.); time.sleep(rest if o['device'] == 'GPU' else 0); spent.append(time.time() - t0); left = (len(work) - k - 1) * float(np.median(spent[-60:])); p = peak()
     print(f'  {k + 1:4d} of {len(work)}   {shot:9s} {time.time() - t0:5.1f} s   ' + (f'card {p:.0f} W  {meter.hot:.0f} C   ' if meter.ok and p else '') + (f'about {left / 3600:.1f} h to go' if left > 5400 else f'about {left / 60:.0f} min to go'), flush=True)
-    if meter.ok and k >= 2 and p > LIMIT: print(f'\n  STOPPED TO PROTECT YOUR POWER SUPPLY\n  The card draws {p:.0f} W. The limit is {LIMIT:.0f} W.\n  Close this, start it again and answer Yes when Windows asks for permission: that is the power cap.\n', flush=True); raise SystemExit(3)
+    if meter.ok and k >= 2 and p > LIMIT: print(f'\n  STOPPED TO PROTECT YOUR POWER SUPPLY\n  The card draws {p:.0f} W. The limit is {LIMIT:.0f} W.\n  Close this, start it again and answer Yes when Windows asks for permission: that is the power cap.\n  If it stops here again, the cap does not work on this card. Do not force it. Tell Claude.\n', flush=True); raise SystemExit(3)
 if trial: print('\n  The test pictures are in the folder "try".\n'); raise SystemExit(0)
 names = [f'{i:05d}.png' for i in range(all_)]; miss = [x for x in names if not os.path.exists(OUT + x)]
 if miss: raise SystemExit(f'STOP  {len(miss)} pictures are missing. Start it again.')
-for name, sound in (('It only rains on Rook - with music.mp4', 'with-music.wav'), ('It only rains on Rook - no music.mp4', 'no-music.wav')): print('  Joining ' + name, flush=True); enc.join(OUT, f'{A}sound{os.sep}{sound}', HOME + name, w, h, 24, names, crf='HIGH')
+for name, sound in (('It only rains on Rook - with music.mp4', 'with-music.flac'), ('It only rains on Rook - no music.mp4', 'no-music.flac')): print('  Joining ' + name, flush=True); enc.join(OUT, f'{A}sound{os.sep}{sound}', HOME + name, w, h, 24, names, crf='HIGH')
 print('\n  DONE. Both films are in this folder.\n')

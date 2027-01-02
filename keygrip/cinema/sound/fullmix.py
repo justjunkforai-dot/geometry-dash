@@ -73,6 +73,23 @@ hit('R19-29','shut',0,1.0,1.1,n=0,pitch=.7,send=.35); hit('R09-47','shut',0,.9,1
 hit('R11-28','hat',.2,.0,.3); hit('R23-25','hat',1.05,.34,.5,n=1,pitch=1.5,send=.1); hit('R27-11','hat',1.05,.30,.4,n=0,pitch=1.3); hit('R04-31','hiccup',1.5,.42,.25,n=1,pitch=1.7,send=.2); hit('R15-04','tag',.1,.40,.8,send=.08,fade=.3); bed('aporee_42286_48219',S('tears',1.7),LEN/R,[(0,0),(.4,.34),(1.4,.38),(LEN/R-S('tears',1.7),.42)],start=30,af='highpass=f=250'); hit('R24-18','tears',1.35,.38,.6,n=3,send=.1); steps('again',.6,1.05,1.9,.40)
 # ---- birds, when the sun is back: the quiet half of the film needs a place too
 DAY=S('tears',1.5)-S('shut',.5); bed('aporee_64313_74208',S('shut',.5),LEN/R,[(0,0),(.8,.30),(DAY,.30),(DAY+1,.14),(LEN/R-S('shut',.5),.12)],start=12,af='highpass=f=600',bus='day'); bed('R23-05',S('shut',.5),LEN/R,[(0,0),(.8,.12),(LEN/R-S('shut',.5),.12)],start=2,af='highpass=f=300',bus='day')
+# ---- the camera has weight: air for every whip over a cut, for the orbit and for the world that turns over
+def air(t,d,top,gain,side=0.,low=180.,high=3800.,peak=.5,send=.12,seed=0):
+    """Wind past the ear: noise whose band climbs and falls and that crosses from one side to the other. t: when it is loudest."""
+    n=int(d*R); g=np.random.default_rng(seed+int(t*977)); k=np.linspace(0,1,n); e=np.where(k<peak,(k/peak)**2.4,np.exp(-(k-peak)/(1-peak)*4.2)); f=low*(high/low)**np.clip(e**.55*top,0,1); x=g.normal(size=n); y1=y2=0.; out=np.empty(n); w=2*np.sin(np.pi*np.minimum(f,9000)/R/1.); lo=bd=0.; damp=.55
+    for i in range(n): lo+=w[i]*bd; hi=x[i]-lo-damp*bd; bd+=w[i]*hi; out[i]=bd
+    out*=e; out/=max(1e-6,np.abs(out).max()); pan=side*np.clip((k-peak)*3.2,-1,1); y=np.stack([out*np.sqrt((1-pan)/2),out*np.sqrt((1+pan)/2)],1)*1.3; put('hit',t-peak*d,y,gain,0,send)
+sys.path.insert(0,D+'bl'); import re as _re; CUT=eval(_re.search(r"^CUT = (\{.*\})",open(D+'bl/moves.py').read(),_re.M).group(1))
+SOFT={'umbrella':.20,'never':.18,'hat':.24,'hiccup':.18,'tiny':.14,'tag':.16,'tears':.14,'me':.34,'okay':.34,'notfor':.34,'iknow':.30,'sure':.26,'click':.20}
+for k,c in CUT.items():
+    if k in('pour','nothing','shut'): continue
+    air(S(k)+.02,.42 if c in'LRUD' else .55,1. if c in'LRUD' else .8,SOFT.get(k,.30),{'L':-.9,'R':.9}.get(c,0.),high=5200 if c in'LRUD' else 3000,send=.1)
+air(.30,.9,.85,.30,0.,high=3200,peak=.45)                                            # the fall out of the sky
+for i,n in enumerate((0,1,2,3)): hit('R29-33','street',1.49+.066*i,.42+.08*i,.5,n=n,pitch=1.25-.09*i,pan=(-.35,-.12,.12,.35)[i],send=.22,fade=.25); hit('R26-22','street',1.49+.066*i,.34,.3,n=n+2,pitch=.8,pan=(-.35,-.12,.12,.35)[i],send=.15,fade=.15)
+hit('R30-28','street',1.69,.30,.9,n=1,af='lowpass=f=700',send=.2)
+air(S('snap',.72),1.0,.7,.34,.9,high=2400,peak=.5,send=.3); air(S('snap',1.55),1.1,.7,.34,-.9,high=2200,peak=.55,send=.3)      # once around him
+air(S('turn',1.05),1.9,.55,.42,.6,low=70,high=1100,peak=.55,send=.35); air(S('upside',1.02),.8,.7,.34,-.7,low=90,high=1800,peak=.5,send=.3)   # the world turns over, and back
+for i in range(7): hit('R26-22','snap',.16+.09*i,.30*(1-i*.11),.3,n=i+1,pitch=.72+.05*i,pan=.5*(-1)**i,send=.25,fade=.15); hit('R26-22','turn',1.90+.08*i,.24*(1-i*.11),.3,n=i+2,pitch=.7+.05*i,pan=-.5*(-1)**i,send=.2,fade=.15)   # the cobbles land again
 # ---- a room for it all
 r=np.random.default_rng(1); n=int(2.4*R); T=np.arange(n)/R; ir=r.normal(size=(n,2))*np.exp(-T*2.9)[:,None]*(1-np.exp(-T*60))[:,None]
 def conv(x,h): m=len(x)+len(h); N=1<<int(np.ceil(np.log2(m))); return np.stack([np.fft.irfft(np.fft.rfft(x[:,c],N)*np.fft.rfft(h[:,c],N),N)[:len(x)] for c in(0,1)],1)
