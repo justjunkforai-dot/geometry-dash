@@ -1,0 +1,14 @@
+IT ONLY RAINS ON ROOK
+
+1. Install Blender 5.3 from https://www.blender.org/download/ (free). Nothing else is needed.
+2. Right-click the zip, "Extract all". Do not start anything from inside the zip.
+3. Save your open work. A weak UPS can always surprise you.
+4. Double-click "1 TEST FIRST". It makes 6 pictures and shows how many watts your card draws.
+5. Double-click "2 DRAFT". At the end there is DRAFT.mp4 in this folder. Send it to Claude.
+
+Pause      Close the window. Double-click it again to go on. Nothing is lost.
+Power      Windows asks for permission once. That caps the speed of your card, so it draws far less than it could.
+           The card rests after every picture. If it draws more than 200 watts for two seconds, everything stops by itself.
+Full speed "POWER CAP OFF" or a restart gives the card its full speed back.
+
+The final film in full quality comes later, when the draft is good.
