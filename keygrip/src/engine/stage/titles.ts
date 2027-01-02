@@ -40,6 +40,7 @@ function squeaked(g: Ctx, text: string, t: number, d: number, gone: number, w: n
 export function drawTitles(g: Ctx, film: Film, said: Record<string, Said>, T: number, w: number, h: number): boolean {
   const { shot, from } = shotAt(film, T + 1e-4), t = T - from; let any = false;
   for (const l of lines(shot)) {
+    if (!l.text) continue;
     const v = said[l.id], q = t - l.at, d = v?.d ?? 1, hold = l.who === 'rook' ? 0.5 : 0.3, gone = Math.min(1, (d + hold - q) / 0.12); if (q < -0.06 || gone <= 0) continue; any = true; g.save(); const y = l.y ?? 0.735;
     if (l.who === 'storm') roared(g, timed(l, v), q, gone, w, h, y, (t) => { const i = Math.floor(t * 60); return v?.env[i] ?? 0; }); else if (l.who === 'rook') plain(g, l.text, q, gone, w, h, l.y ?? 0.79, 70, '#ffffff'); else if (l.who === 'tiny') squeaked(g, l.text, q, d, gone, w, h, y); else told(g, l, timed(l, v), q, gone, w, h, y); g.restore();
   }

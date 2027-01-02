@@ -1,4 +1,5 @@
 import { drawFilm, lengthOf, lines, type Said, starts } from '../src/engine/stage/film.ts';
+import { EMPTY } from '../src/engine/stage/films/empty.ts';
 import { RAIN } from '../src/engine/stage/films/rook.ts';
 import { Lull } from '../src/engine/stage/lull.ts';
 import { World } from '../src/engine/stage/world.ts';
@@ -6,7 +7,7 @@ import { drawTitles } from '../src/engine/stage/titles.ts';
 const canvas = document.querySelector('canvas')!, world = new World(canvas), lull = new Lull(world), api = window as unknown as Record<string, unknown>;
 let said: Record<string, Said> = {};
 api.said = (v: Record<string, Said>) => { said = v; };
-const film = RAIN;
+const film = new URLSearchParams(location.search).get('film') === 'empty' ? EMPTY : RAIN;
 api.shots = () => starts(film).map(({ shot, from }) => ({ id: shot.id, d: shot.d, from, lines: lines(shot) }));
 api.length = lengthOf(film);
 /** Draws the second `T` and gives the picture back as a file. */

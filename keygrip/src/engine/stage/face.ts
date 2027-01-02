@@ -55,7 +55,7 @@ export class Face {
     if (kind.lash) { g.strokeStyle = kind.line; g.lineWidth = 11; for (let i = 0; i < 2; i++) { g.beginPath(); const y = o > 0.07 ? top * (0.62 - i * 0.3) + 6 : 14; g.moveTo(side * (w - 4), y + i * 14); g.quadraticCurveTo(side * (w + 20), y + i * 14, side * (w + 30 * kind.lash), y - 18 + i * 18); g.stroke(); } }
     if (kind.old) { g.strokeStyle = 'rgba(80,40,30,.35)'; g.lineWidth = 6; for (const d of [0, 18]) { g.beginPath(); g.moveTo(-60, 92 + d); g.quadraticCurveTo(0, 112 + d, 66, 88 + d); g.stroke(); } }
     // Brow
-    g.save(); g.translate(0, -138 - f.raise * 46 - Math.max(0, o - 0.7) * 30); g.rotate(-side * -f.brow * 0.42); g.fillStyle = kind.brows; g.beginPath(); g.moveTo(-side * 88, 12); g.quadraticCurveTo(-side * 20, -26, side * 96, 8); g.quadraticCurveTo(side * 10, 4, -side * 82, 36); g.closePath(); g.fill(); g.restore();
+    g.save(); g.translate(0, -138 - f.raise * 46 - Math.max(0, o - 0.7) * 30); g.rotate(-side * f.brow * 0.42); g.fillStyle = kind.brows; g.beginPath(); g.moveTo(-side * 88, 12); g.quadraticCurveTo(-side * 20, -26, side * 96, 8); g.quadraticCurveTo(side * 10, 4, -side * 82, 36); g.closePath(); g.fill(); g.restore();
     if (f.tears > 0) { const t = f.tears; g.fillStyle = 'rgba(150,208,255,.85)'; g.beginPath(); g.ellipse(side * 20, 78, 52, 15, 0, 0, 7); g.fill(); for (const k of [0, 0.5]) { const p = (t * 1.7 + k + (side > 0 ? 0.25 : 0)) % 1, y = 90 + p * 300; g.beginPath(); g.moveTo(side * 34, y - 34); g.bezierCurveTo(side * 34 + 22, y, side * 34 + 18, y + 24, side * 34, y + 24); g.bezierCurveTo(side * 34 - 18, y + 24, side * 34 - 22, y, side * 34, y - 34); g.fill(); } }
     g.restore();
   }

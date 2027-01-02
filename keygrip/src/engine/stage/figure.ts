@@ -26,11 +26,11 @@ interface Leg { root: Group; shin: Group; thigh: number; calf: number }
 /** A hand with fingers that close. Hands carry half of the acting, so every figure near the camera gets real ones. */
 export class Hand {
   readonly root = new Group(); readonly grip = new Group(); readonly joints: Group[] = []; private tips: Group[] = []; private thumb = new Group(); private thumbTip = new Group();
-  constructor(size: number, skin: Material, side: number, fine: boolean, long = 1) {
+  constructor(size: number, skin: Material, side: number, fine: boolean) {
     const s = size, palm = part(loft(rounded(s * 0.95, s * 0.95, s * 0.5, s * 0.2, 3), { seg: 20 }), skin, 0, -s * 0.95, 0); this.root.add(palm); this.grip.position.set(0, -s * 0.95, s * 0.3); this.root.add(this.grip);
-    const finger = (len: number, r: number) => loft(rounded(len, r * 2, r * 2, r * 0.95, 2.2, long > 1 ? { top: 0.84 } : {}), { seg: long > 1 ? 28 : fine ? 14 : 8 });
-    for (let i = 0; i < 4; i++) { const r = s * (i === 3 ? 0.105 : 0.125), len = s * long * [0.44, 0.5, 0.47, 0.36][i], j = new Group(), t = new Group(); j.position.set((i - 1.5) * s * 0.235 * -side, -s * 0.88, 0); const a = part(finger(len + r, r), skin); a.rotation.x = Math.PI; j.add(a); t.position.y = -len; const b = part(finger(len * 0.85 + r, r * 0.95), skin); b.rotation.x = Math.PI; t.add(b); j.add(t); this.root.add(j); this.joints.push(j); this.tips.push(t); }
-    const r = s * 0.145, a = part(finger(s * 0.48 * long, r), skin), b = part(finger(s * 0.42 * long, r * 0.95), skin); a.rotation.x = b.rotation.x = Math.PI; this.thumb.position.set(-side * s * 0.4, -s * 0.3, s * 0.12); this.thumb.rotation.set(-0.5, 0, -side * 0.75); this.thumbTip.position.y = -s * 0.38 * long; this.thumb.add(a); this.thumbTip.add(b); this.thumb.add(this.thumbTip); this.root.add(this.thumb);
+    const finger = (len: number, r: number) => loft(rounded(len, r * 2, r * 2, r * 0.95, 2.2), { seg: fine ? 14 : 8 });
+    for (let i = 0; i < 4; i++) { const r = s * (i === 3 ? 0.105 : 0.125), len = s * [0.44, 0.5, 0.47, 0.36][i], j = new Group(), t = new Group(); j.position.set((i - 1.5) * s * 0.235 * -side, -s * 0.88, 0); const a = part(finger(len + r, r), skin); a.rotation.x = Math.PI; j.add(a); t.position.y = -len; const b = part(finger(len * 0.85 + r, r * 0.95), skin); b.rotation.x = Math.PI; t.add(b); j.add(t); this.root.add(j); this.joints.push(j); this.tips.push(t); }
+    const r = s * 0.145, a = part(finger(s * 0.48, r), skin), b = part(finger(s * 0.42, r * 0.95), skin); a.rotation.x = b.rotation.x = Math.PI; this.thumb.position.set(side * s * 0.4, -s * 0.3, s * 0.12); this.thumb.rotation.set(-0.5, 0, side * 0.75); this.thumbTip.position.y = -s * 0.38; this.thumb.add(a); this.thumbTip.add(b); this.thumb.add(this.thumbTip); this.root.add(this.thumb);
   }
   /** 0 is flat, 1 a fist. */
   curl(k: number, thumb = k, ahead = 0) { this.joints.forEach((j, i) => { j.rotation.x = -(0.12 + k * 1.35 + i * 0.03); }); this.tips.forEach((t) => { t.rotation.x = -(0.14 + k * 1.5); }); this.thumb.rotation.x = -0.5 - thumb * 0.5; this.thumbTip.rotation.x = -thumb * 0.8; this.thumb.rotation.y = ahead; }
@@ -138,9 +138,9 @@ export class Figure {
    * Brings a hand to `point` and closes it around a rod that runs along `axis`, both in world space. Call it after `pose`.
    * Elbow and shoulder follow. `out` is how far the elbow points away from the body.
    */
-  hold(side: 'L' | 'R', point: Vector3, axis: Vector3, curl = 0.85, out = 0.5) {
+  hold(side: 'L' | 'R', point: Vector3, axis: Vector3, curl = 0.85, out = 0.5, rise = -1) {
     const arm = side === 'L' ? this.armL : this.armR, sg = side === 'L' ? 1 : -1, s = this.b.thick * 0.74, up = this.b.arm * 0.5, low = up * 0.92 - 0.004; this.root.updateMatrixWorld(true);
-    const inv = this.chest.matrixWorld.clone().invert(), goal = point.clone().applyMatrix4(inv), rod = axis.clone().transformDirection(inv), from = arm.root.position, pole = new Vector3(sg * out, -1, -0.45).normalize(), turn = new Quaternion(), wrist = goal.clone(), u = new Vector3(), f = new Vector3(), m = new Matrix4();
+    const inv = this.chest.matrixWorld.clone().invert(), goal = point.clone().applyMatrix4(inv), rod = axis.clone().transformDirection(inv), from = arm.root.position, pole = new Vector3(sg * out, rise, rise > 0 ? 0.35 : -0.45).normalize(), turn = new Quaternion(), wrist = goal.clone(), u = new Vector3(), f = new Vector3(), m = new Matrix4();
     for (let i = 0; i < 4; i++) {
       const d = wrist.clone().sub(from), l = Math.min(d.length(), (up + low) * 0.999), dir = d.normalize(), a = Math.acos(Math.max(-1, Math.min(1, (up * up + l * l - low * low) / (2 * up * l)))), bend = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize(); u.copy(dir).multiplyScalar(Math.cos(a)).addScaledVector(bend, Math.sin(a)); const elbow = from.clone().addScaledVector(u, up); f.copy(from).addScaledVector(dir, l).sub(elbow).normalize();
       // Fingers go around the rod, so the rod is the hand's own x axis.

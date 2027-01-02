@@ -1,24 +1,17 @@
 import { clamp, smooth } from '../math.ts';
 import type { Channels } from './material.ts';
 import { wander, type Random } from './random.ts';
-import { addBurst, addDrop, addGrain, BELL, crack, impact, saturate, saw, silence, taper, thump, thunder, whip } from './synth.ts';
+import { addBurst, addDrop, addGrain, BELL, crack, impact, saturate, silence, taper, thump, thunder, whip } from './synth.ts';
+import { FAIR } from './foley-fair.ts';
+import { type Ask, die, ease, gale, type Make, oct, PENTA, pick, voice } from './foley-kit.ts';
+export type { Ask };
 
 /**
  * The sounds of a film: boots, rain on leather, a button, a hiccup. Each one is written sample by sample from its name, its length and a
  * seed, so a film always sounds the same and nothing has to be recorded, downloaded or licensed.
  */
-export interface Ask { /** Seconds. */ d?: number; /** Which one of its kind: higher, heavier, faster. */ k?: number }
-type Make = (rate: number, rand: Random, o: Required<Ask>) => Channels;
-const mix = (a: number, b: number, k: number) => a + (b - a) * k, pick = (r: Random, a: number, b: number) => a + (b - a) * r(), oct = (r: Random, a: number, b: number) => a * (b / a) ** r(), ease = (d: number, rise = 0.25, fall = 0.4) => (t: number) => smooth(0, Math.min(rise, d / 3), t) * smooth(d, d - Math.min(fall, d / 3), t), die = (t: number, k: number) => Math.exp(-Math.max(0, t) / k), PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
-
-/** A tone whose pitch and loudness are functions of time. `rich` 0 is a sine, 1 a saw behind a soft filter. */
-function voice(out: Channels, rate: number, o: { at?: number; d: number; f: (t: number) => number; gain: (t: number) => number; rich?: number; pan?: number; dark?: number }) {
-  const from = Math.round((o.at ?? 0) * rate), n = Math.min(Math.ceil(o.d * rate), out[0].length - from), a = ((o.pan ?? 0) + 1) * Math.PI / 4, l = Math.cos(a), r = Math.sin(a); let ph = 0, lp = 0, f = 0, g = 0, cut = 0;
-  for (let i = 0; i < n; i++) { if (i % 16 === 0) { const t = i / rate; f = o.f(t); g = o.gain(t); cut = 1 - Math.exp((-2 * Math.PI * Math.min(rate * 0.4, f * (o.dark ?? 4))) / rate); } const step = f / rate; ph = (ph + step) % 1; const s = Math.sin(ph * 2 * Math.PI), v = o.rich ? mix(s, saw(ph, step), o.rich) : s; lp += (v - lp) * cut; const y = (o.rich ? lp : v) * g; out[0][from + i] += y * l; out[1][from + i] += y * r; }
-}
-function gale(out: Channels, rate: number, rand: Random, d: number, o: { low: number; high: number; gain: (t: number) => number; q?: number; speed?: number }) { for (const side of [0, 1]) { const k = rand() * 500, gust = (t: number) => smooth(0.15, 0.85, wander(t * (o.speed ?? 0.8), k)), one = silence(rate, d); addBurst(one, rate, { length: d, mode: 'band', q: o.q ?? 1.1, f: (t) => o.low * (o.high / o.low) ** gust(t), gain: (t) => o.gain(t) * (0.25 + gust(t) ** 1.4), width: 0.4 }, rand); for (let i = 0; i < one[0].length; i++) { out[side][i] += one[0][i] * 0.85; out[1 - side][i] += one[0][i] * 0.3; } } }
-
 export const FOLEY = {
+  ...FAIR,
   /** Rain on one person: near, soft and full of single drops. */
   drizzle: (rate, rand, { d, k }) => { const out = silence(rate, d), e = ease(d); addBurst(out, rate, { length: d, mode: 'high', f: () => 3600, gain: (t) => 0.035 * k * e(t) }, rand); addBurst(out, rate, { length: d, mode: 'band', q: 0.6, f: () => 900, gain: (t) => 0.03 * k * e(t) }, rand); for (let t = 0; t < d; t += 1 / (95 * k) * (0.4 + 1.2 * rand())) addGrain(out, rate, t, rand() < 0.22 ? { f: oct(rand, 700, 2400), glide: pick(rand, 3, 11), decay: pick(rand, 0.006, 0.02), amp: 0.11 * e(t) * rand(), pan: pick(rand, -0.8, 0.8) } : { f: oct(rand, 1900, 7800), q: 2, decay: pick(rand, 0.001, 0.004), amp: 0.2 * e(t) * rand() ** 2, pan: pick(rand, -0.9, 0.9) }, rand); return out; },
   /** A whole sky of it. */
