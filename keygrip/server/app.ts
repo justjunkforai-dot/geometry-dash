@@ -21,6 +21,8 @@ import { createKeys, type Provider } from './keys.ts';
 import { createLocal } from './local.ts';
 import { findTools, isPlainH264, toH264, type Tools } from './media.ts';
 import { sleep } from './net.ts';
+import { createFetcher } from './fetcher.ts';
+import { createFilmer, isFilmModel } from './filmer.ts';
 import { createPainter, isLocalModel } from './painter.ts';
 import { Problem } from './problem.ts';
 import { createSpeech, SpeechBody } from './speech.ts';
@@ -46,6 +48,7 @@ const Login = z.object({ password: z.string().max(1000) });
 const KeyValue = z.string().max(1000).nullable().optional();
 const SaveKeys = z.object({ fal: KeyValue, claude: KeyValue, elevenlabs: KeyValue, pexels: KeyValue });
 const ListAssets = z.object({ kind: z.enum(['image', 'video']).optional(), before: z.string().max(40).optional(), limit: z.coerce.number().int().min(1).max(200).optional() });
+const FilmBody = z.object({ model: z.string().max(100) });
 const ListModels = z.object({ task: z.enum(TASKS).optional(), q: z.string().max(200).optional() });
 const Rename = z.object({ name: z.string().trim().min(1, 'Enter a name.').max(300) });
 const SaveProject = z.object({ name: z.string().max(300), data: z.unknown().optional() });
@@ -85,8 +88,8 @@ export function createApp({ config, env = process.env, tools: given, claudeUrl }
   const events = createEvents();
   const catalogue = createCatalogue({ apiUrl: `${config.fal.api}/v1/models`, schemaUrl: `${config.fal.schema}/api/openapi/queue/openapi.json`, dir: path.join(cache, 'models') });
   const fal = createFal({ queue: config.fal.queue, rest: config.fal.rest, key: () => keys.get('fal') });
-  const painter = createPainter(config.painter);
-  const jobs = createJobs({ db, store, catalogue, fal, keys, events, config, painter });
+  const painter = createPainter(config.painter), filmer = createFilmer(config.filmer.urls), fetcher = createFetcher({ filmer, events, source: config.filmer.models });
+  const jobs = createJobs({ db, store, catalogue, fal, keys, events, config, painter, filmer });
   const local = createLocal(config.writer);
   const pick = createWriters({ claude: createClaude(() => keys.get('claude'), claudeUrl), hasClaude: () => keys.get('claude') !== null, local });
   const director = createDirector(pick), writer = createWriter(pick, (text) => events.send('writing', { text }));
@@ -145,8 +148,8 @@ export function createApp({ config, env = process.env, tools: given, claudeUrl }
 
   app.get('/api/status', async (c) => {
     const open = auth.open(c), has = (provider: Provider) => open && keys.get(provider) !== null;
-    const [writing, painting] = open ? await Promise.all([local.find(), painter.name()]) : [null, null];
-    return c.json({ local: { writer: writing && !writing.missing ? writing.name : null, painter: painting }, version: config.version, fal: has('fal'), claude: has('claude'), elevenlabs: has('elevenlabs'), pexels: has('pexels'), locked: !open } satisfies ServerStatus);
+    const [writing, painting, filming] = open ? await Promise.all([local.find(), painter.name(), filmer.models('image-to-video')]) : [null, null, []];
+    return c.json({ local: { writer: writing && !writing.missing ? writing.name : null, painter: painting, filmer: filming[0]?.id ?? null }, version: config.version, fal: has('fal'), claude: has('claude'), elevenlabs: has('elevenlabs'), pexels: has('pexels'), locked: !open } satisfies ServerStatus);
   });
   app.post('/api/login', async (c) => {
     auth.login(c, (await bodyOf(c, Login)).password);
@@ -216,13 +219,16 @@ export function createApp({ config, env = process.env, tools: given, claudeUrl }
   /* ---- Models and generation ---- */
 
   app.get('/api/models', async (c) => {
-    const { task, q } = queryOf(c, ListModels), own = !task || task === 'text-to-image' ? await painter.models(q) : [];
+    const { task, q } = queryOf(c, ListModels), own = !task || task === 'text-to-image' ? await painter.models(q) : await filmer.models(task, q);
     const { models, featured } = await catalogue.list(task, q).catch((error) => { if (own.length) return { models: [], featured: 0 }; throw error; });
     // What is free comes first. A folder with fifty models must not hide everything else, though.
     const top = own.slice(0, 3), rest = own.slice(3);
     return c.json({ models: [...top, ...models.slice(0, featured), ...rest, ...models.slice(featured)], featured: q || !task ? featured : featured + top.length } satisfies ModelList);
   });
-  app.get('/api/models/detail', async (c) => { const id = c.req.query('id') ?? ''; return c.json(await (isLocalModel(id) ? painter : catalogue).detail(id)); });
+  app.get('/api/models/detail', async (c) => { const id = c.req.query('id') ?? ''; return c.json(await (isLocalModel(id) ? painter : isFilmModel(id) ? filmer : catalogue).detail(id)); });
+  app.get('/api/film', async (c) => c.json(await fetcher.status()));
+  app.post('/api/film/download', async (c) => c.json(await fetcher.start((await bodyOf(c, FilmBody)).model), 202));
+  app.post('/api/film/stop', async (c) => c.json(await fetcher.cancel((await bodyOf(c, FilmBody)).model)));
   app.get('/api/thumb', async (c) => {
     const { bytes, mime } = await thumb(c.req.query('url') ?? '');
     return c.body(new Uint8Array(bytes), 200, { 'Content-Type': mime, 'Cache-Control': 'private, max-age=604800, immutable' });
@@ -264,7 +270,7 @@ export function createApp({ config, env = process.env, tools: given, claudeUrl }
     request: app.request,
     /** Resumes unfinished generations, finds ffmpeg and loads the model lists. Call it once the server is listening. */
     start() { void tools(); void catalogue.warm(); jobs.start(); },
-    async stop() { events.close(); await jobs.stop(); db.close(); },
+    async stop() { events.close(); await Promise.all([jobs.stop(), fetcher.stop()]); db.close(); },
   };
 }
 export type App = ReturnType<typeof createApp>;

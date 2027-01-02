@@ -23,6 +23,8 @@ export interface Config {
   /** Free models on this computer. Without an address of their own, the usual ones are tried. */
   writer: { urls: string[]; model: string | null; key: string | null };
   painter: string;
+  /** ComfyUI, and where the models for it come from. */
+  filmer: { urls: string[]; models: string };
   /** How long a browser may hear nothing before it is told that the work goes on, in milliseconds. */
   silence: number;
   /** Milliseconds between checks on a running generation, and when to give up on it. */
@@ -84,6 +86,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     },
     silence: 20_000,
     painter: local('KEYGRIP_PAINTER_URL', env.KEYGRIP_PAINTER_URL || 'http://127.0.0.1:7860'),
+    // The portable version listens on the first, the desktop app on the second.
+    filmer: { urls: env.KEYGRIP_COMFY_URL ? [local('KEYGRIP_COMFY_URL', env.KEYGRIP_COMFY_URL)] : ['http://127.0.0.1:8188', 'http://127.0.0.1:8000'], models: origin('HF_URL', env.HF_URL, 'https://huggingface.co') },
     poll: { first: 1000, max: 5000, deadline: 2 * 3600_000 },
   };
 }

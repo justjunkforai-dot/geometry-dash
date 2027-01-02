@@ -4,7 +4,9 @@ import type { Asset, GenerateRequest, Job, ModelDetail, ModelParam, ModelSummary
 import { api, useLibrary } from '../state/library.ts';
 import { addShots } from '../state/film.ts';
 import { problem, toast, ui } from '../state/ui.ts';
+import { HAPPENINGS, happeningById } from '../../engine/happenings.ts';
 import { Button, Choice, DialogBox, Empty, Toggle } from '../ui/controls.tsx';
+import { FilmSetup } from '../ui/Filming.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { FileButton, shotFrom, takeFiles, Thumb, useAssetUrl } from '../ui/Pictures.tsx';
 import { movePatch } from '../ui/patches.ts';
@@ -16,26 +18,28 @@ export function GenerateView() {
   const { mode, status, jobs } = useLibrary();
   if (mode !== 'server') return (
     <main className="view"><header className="view-head"><h1>Generate</h1></header>
-      <div className="empty empty-wide"><strong>Video models run through your own Keygrip server</strong><p>This page is the studio on its own, with everything that runs on your device. Start Keygrip on a computer, add a fal.ai key, and this view lists every current image and video model with its real controls.</p><pre>npm install{'\n'}npm run setup{'\n'}npm run build{'\n'}npm start</pre><Button kind="primary" onClick={() => ui({ view: 'studio' })}>Back to the studio</Button></div>
+      <div className="empty empty-wide"><strong>AI video runs on your own computer</strong><FilmSetup /><Button kind="primary" onClick={() => ui({ view: 'studio' })}>Back to the studio</Button></div>
     </main>
   );
   return (
     <main className="view generate">
-      <Composer hasKey={!!status?.fal} claude={!!status?.claude} />
-      <section className="results" aria-label="Results">{jobs.length ? jobs.map((j) => <JobCard key={j.id} job={j} />) : <Empty title="Results appear here"><p>They are saved to the library on your server, so nothing is lost when a link expires.</p></Empty>}</section>
+      <Composer hasKey={!!status?.fal} claude={!!status?.claude} filmer={status?.local?.filmer ?? null} />
+      <section className="results" aria-label="Results">{!status?.local?.filmer && <details className="filmer" open={!jobs.length}><summary>AI video for free, on your own graphics card</summary><FilmSetup /></details>}{jobs.length ? jobs.map((j) => <JobCard key={j.id} job={j} />) : <Empty title="Results appear here"><p>They are saved to the library on your server, so nothing is lost when a link expires.</p></Empty>}</section>
     </main>
   );
 }
 
+/** Lists are kept until the model on this computer comes or goes. */
+let asOf: string | null = null;
 const models = new Map<Task, Promise<{ models: ModelSummary[]; featured: number }>>();
-function useModels(task: Task) {
+function useModels(task: Task, filmer: string | null) {
   const [list, set] = useState<{ models: ModelSummary[]; featured: number } | null>(null);
-  useEffect(() => { let live = true; set(null); if (!models.has(task)) { const p = api<{ models: ModelSummary[]; featured: number }>(`api/models?task=${task}`); models.set(task, p); p.catch(() => models.delete(task)); } models.get(task)!.then((m) => { if (live) set(m); }, problem); return () => { live = false; }; }, [task]);
+  useEffect(() => { let live = true; set(null); if (filmer !== asOf) { asOf = filmer; models.clear(); } if (!models.has(task)) { const p = api<{ models: ModelSummary[]; featured: number }>(`api/models?task=${task}`); models.set(task, p); p.catch(() => models.delete(task)); } models.get(task)!.then((m) => { if (live) set(m); }, problem); return () => { live = false; }; }, [task, filmer]);
   return list;
 }
 
-function Composer({ hasKey, claude }: { hasKey: boolean; claude: boolean }) {
-  const d = useDraft(), task = taskOf(d), list = useModels(task), model = list?.models.find((m) => m.id === d.models[task]) ?? list?.models[0], [detail, setDetail] = useState<Detail | null>(null), [choosing, setChoosing] = useState(false), [slot, setSlot] = useState<'image' | 'endImage' | 'references' | null>(null), [busy, setBusy] = useState(false), [polishing, setPolishing] = useState(false);
+function Composer({ hasKey, claude, filmer }: { hasKey: boolean; claude: boolean; filmer: string | null }) {
+  const d = useDraft(), task = taskOf(d), list = useModels(task, filmer), model = list?.models.find((m) => m.id === d.models[task]) ?? list?.models[0], [detail, setDetail] = useState<Detail | null>(null), [choosing, setChoosing] = useState(false), [slot, setSlot] = useState<'image' | 'endImage' | 'references' | null>(null), [busy, setBusy] = useState(false), [polishing, setPolishing] = useState(false), free = !!model?.id.startsWith('local');
   useEffect(() => { let live = true; setDetail(null); if (model) api<Detail>(`api/models/detail?id=${encodeURIComponent(model.id)}`).then((x) => { if (live) setDetail(x); }, problem); return () => { live = false; }; }, [model?.id]);
   const pick = <T,>(v: T | undefined, list: T[], d: T | undefined) => (v !== undefined && list.includes(v) ? v : d), duration = detail ? pick(d.duration, detail.durations, detail.defaults.duration) : undefined, aspect = detail ? pick(d.aspect, detail.aspects, detail.defaults.aspect) : undefined, resolution = detail ? pick(d.resolution, detail.resolutions, detail.defaults.resolution) : undefined;
   const move = MOVES.find((m) => m.id === d.move), missing = !detail ? 'model' : detail.needs.includes('image') && !d.image ? 'a picture' : detail.needs.includes('endImage') && !d.endImage ? 'an end picture' : detail.needs.includes('references') && !d.references.length ? 'a reference picture' : detail.needs.includes('prompt') && !d.prompt.trim() && !move ? 'a description' : '';
@@ -59,6 +63,7 @@ function Composer({ hasKey, claude }: { hasKey: boolean; claude: boolean }) {
       </div>
       <label className="field"><span>{d.image ? 'What happens' : 'What we see'}</span><textarea rows={5} value={d.prompt} maxLength={8000} placeholder={d.image ? 'She turns toward the window and the curtain lifts' : 'A courier on a red bicycle crosses a flooded square at dawn'} onChange={(e) => draft({ prompt: e.target.value })} /></label>
       {claude && <Button icon="slate" disabled={!d.prompt.trim() || polishing} onClick={() => void polish()}>{polishing ? 'Rewriting' : 'Improve with Claude'}</Button>}
+      {d.kind === 'video' && <label className="field"><span>Something wild</span><span className="select select-wide"><select value={HAPPENINGS.find((h) => h.action === d.prompt)?.id ?? ''} onChange={(e) => { const h = happeningById.get(e.target.value); if (h) draft({ prompt: h.action, ...(h.camera ? { move: h.camera } : null) }); }}><option value="">Write your own</option>{[...new Set(HAPPENINGS.map((h) => h.group))].map((g) => <optgroup key={g} label={g}>{HAPPENINGS.filter((h) => h.group === g).map((h) => <option key={h.id} value={h.id}>{h.label}</option>)}</optgroup>)}</select></span></label>}
       {d.kind === 'video' && <label className="field"><span>Camera</span><span className="select select-wide">{move && <i style={{ background: movePatch(move.id).fill }} />}<select value={d.move} onChange={(e) => draft({ move: e.target.value })}><option value="">As described</option>{FAMILIES.map((f) => <optgroup key={f.id} label={f.label}>{MOVES.filter((m) => m.family === f.id).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</optgroup>)}</select></span></label>}
       <div className="field"><span>Model</span><button type="button" className="model" onClick={() => setChoosing(true)} disabled={!list}>{model?.thumbnail && <img src={model.thumbnail} alt="" loading="lazy" />}<span><b>{model?.name ?? 'Loading the catalogue'}</b><small>{model?.maker}</small></span><Icon name="down" /></button></div>
       {detail && detail.durations.length > 0 && <Options label="Length" value={duration ?? ''} options={detail.durations.map((v) => ({ value: v, label: /^\d/.test(v) ? `${v} s` : 'Auto' }))} onChange={(v) => draft({ duration: v })} />}
@@ -72,8 +77,8 @@ function Composer({ hasKey, claude }: { hasKey: boolean; claude: boolean }) {
         {detail.params.map((p) => <Param key={p.name} p={p} value={d.params[p.name]} onChange={(v) => { const { [p.name]: _, ...rest } = d.params; draft({ params: v === undefined ? rest : { ...rest, [p.name]: v } }); }} />)}
       </details>}
       <div className="composer-go">
-        {hasKey ? <button type="submit" className="btn btn-primary" disabled={busy || !!missing}>{busy ? 'Sending' : missing && missing !== 'model' ? `Add ${missing}` : d.kind === 'video' ? `Generate ${d.count > 1 ? `${d.count} videos` : 'video'}` : `Generate ${d.count > 1 ? `${d.count} pictures` : 'picture'}`}</button> : <Button kind="primary" icon="key" onClick={() => ui({ dialog: 'keys' })}>Add a fal.ai key</Button>}
-        {model && <a className="fine" href={`https://fal.ai/models/${model.id}`} target="_blank" rel="noreferrer">Billed by fal. See the price.</a>}
+        {hasKey || free ? <button type="submit" className="btn btn-primary" disabled={busy || !!missing}>{busy ? 'Sending' : missing && missing !== 'model' ? `Add ${missing}` : d.kind === 'video' ? `Generate ${d.count > 1 ? `${d.count} videos` : 'video'}` : `Generate ${d.count > 1 ? `${d.count} pictures` : 'picture'}`}</button> : <Button kind="primary" icon="key" onClick={() => ui({ dialog: 'keys' })}>Add a fal.ai key</Button>}
+        {model && free ? <p className="fine">Free. It runs on this computer.</p> : model && <a className="fine" href={`https://fal.ai/models/${model.id}`} target="_blank" rel="noreferrer">Billed by fal. See the price.</a>}
       </div>
       {choosing && list && <ModelPicker list={list} chosen={model?.id} onClose={() => setChoosing(false)} onPick={(id) => { draft({ models: { ...d.models, [task]: id }, params: {} }); setChoosing(false); }} />}
       {slot && <PicturePicker onClose={() => setSlot(null)} onPick={(id) => { if (slot === 'references') draft({ references: [...new Set([...d.references, id])] }); else draft({ [slot]: id }); setSlot(null); }} />}

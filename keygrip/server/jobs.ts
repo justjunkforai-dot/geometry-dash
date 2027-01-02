@@ -14,6 +14,7 @@ import { FalProblem, type Fal, type Ticket } from './fal/client.ts';
 import { buildInput, collectOutputs, splitCount, type InputFiles, type OpenApi, type Output } from './fal/schema.ts';
 import type { Keys } from './keys.ts';
 import { fetchAllowed, sleep } from './net.ts';
+import { isFilmModel, type Filmer } from './filmer.ts';
 import { isLocalModel, type Painter } from './painter.ts';
 import { Problem } from './problem.ts';
 import { newId, type Store } from './store.ts';
@@ -55,10 +56,14 @@ export const GenerateBody = z.object({
   seed: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
   count: z.number().int().min(1, 'Ask for at least 1 result.').max(8, 'Ask for up to 8 results at a time.').optional(),
   params: z.record(z.string().max(100), z.union([text(5000), z.number(), z.boolean()])).optional(),
+  focus: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).optional(),
+  for: z.object({ film: z.string().max(80), shot: z.string().max(80), source: z.string().max(200) }).optional(),
 });
 
 const FINISHED: JobStatus[] = ['done', 'failed', 'cancelled'];
 const INTERRUPTED = 'Keygrip stopped while sending this request, so it may or may not have been charged. Check fal.ai/dashboard/requests before trying again.';
+/** Models on this computer share one graphics card. */
+const isOwn = (model: string) => isLocalModel(model) || isFilmModel(model);
 const CANCELLED = Symbol('cancelled'), STOPPING = Symbol('stopping');
 const MAX_RESULT = 4 * 1024 ** 3;
 
@@ -74,9 +79,9 @@ function titleFor(request: GenerateRequest, modelName: string, place: number): s
   return `${short.replace(/[\s.,;:!?-]+$/, '') || modelName}${place > 1 ? ` ${place}` : ''}`;
 }
 
-export interface JobDeps { db: DatabaseSync; store: Store; catalogue: Catalogue; fal: Fal; keys: Keys; events: Events; config: Config; painter: Painter }
+export interface JobDeps { db: DatabaseSync; store: Store; catalogue: Catalogue; fal: Fal; keys: Keys; events: Events; config: Config; painter: Painter; filmer: Filmer }
 
-export function createJobs({ db, store, catalogue, fal, keys, events, config, painter }: JobDeps) {
+export function createJobs({ db, store, catalogue, fal, keys, events, config, painter, filmer }: JobDeps) {
   const active = new Map<string, { entry: Entry; stop: AbortController; finished: Promise<void> }>();
   let waiting: string[] = [], stopping = false;
 
@@ -226,17 +231,26 @@ export function createJobs({ db, store, catalogue, fal, keys, events, config, pa
     if (e.runs.some((r) => r.state !== 'done')) summarise(e); else save(e);
   };
 
-  /** Pictures by a model on this computer, one after the other. What a restart interrupted is simply made again: it costs nothing. */
+  /** Pictures and clips by a model on this computer, one after the other. What a restart interrupted is simply made again: it costs nothing. */
   const paint = async (e: Entry, signal: AbortSignal) => {
     for (const [index, run] of e.runs.entries()) {
       if (run.state === 'done') continue;
-      const request = runRequest(e, index), which = e.runs.length > 1 ? `Picture ${index + 1} of ${e.runs.length}` : 'Painting';
+      const request = runRequest(e, index), film = isFilmModel(request.model), many = e.runs.length > 1, which = many ? `${film ? 'Clip' : 'Picture'} ${index + 1} of ${e.runs.length}` : film ? 'Filming' : 'Painting';
       Object.assign(run, { state: 'running' });
       e.log = which;
       summarise(e);
       try {
-        const bytes = await painter.paint(request, (share) => { e.log = share ? `${which}: ${Math.round(share * 100)}%` : `${which}: getting the model ready`; save(e); }, signal);
-        const asset = await store.ingest(Readable.toWeb(Readable.from([bytes])) as ReadableStream<Uint8Array>, { name: titleFor(e.request, e.modelName, index + 1), origin: 'generated', recipe: { ...request, count: 1 } }, MAX_RESULT);
+        const about = { name: titleFor(e.request, e.modelName, index + 1), origin: 'generated' as const, recipe: { ...request, count: 1 } };
+        let asset: Asset;
+        if (film) {
+          const need = (id?: string) => { const file = id && store.fileOf(id); if (id && !file) throw new Problem(400, 'A picture used by this request was deleted. Choose it again.'); return file || undefined; };
+          const words: Record<string, string> = { loading: 'getting the model ready', describing: 'writing out the description', finishing: 'finishing' };
+          const clip = await filmer.film(request, { image: need(request.image), endImage: need(request.endImage), size: request.image ? store.get(request.image) ?? undefined : undefined }, (share, what) => { e.log = `${which}: ${words[what] ?? `${Math.round(share * 100)}%`}`; save(e); }, signal);
+          asset = await store.ingest(clip.body, { ...about, hint: clip.hint }, MAX_RESULT);
+        } else {
+          const bytes = await painter.paint(request, (share) => { e.log = share ? `${which}: ${Math.round(share * 100)}%` : `${which}: getting the model ready`; save(e); }, signal);
+          asset = await store.ingest(Readable.toWeb(Readable.from([bytes])) as ReadableStream<Uint8Array>, about, MAX_RESULT);
+        }
         e.assets.push(asset.id);
         run.saved = 1;
       } catch (error) {
@@ -252,7 +266,7 @@ export function createJobs({ db, store, catalogue, fal, keys, events, config, pa
 
   const work = async (e: Entry, signal: AbortSignal) => {
     try {
-      if (isLocalModel(e.request.model)) await paint(e, signal);
+      if (isOwn(e.request.model)) await paint(e, signal);
       else {
         await sendRuns(e, await catalogue.schema(e.request.model), signal);
         await Promise.all(e.runs.map((run, index) => (run.ticket && run.state !== 'done' ? follow(e, run, index, signal) : null)));
@@ -269,13 +283,13 @@ export function createJobs({ db, store, catalogue, fal, keys, events, config, pa
 
   /**
    * Starts as many waiting jobs as allowed. Without a key those for fal stay put, because the work they wait for may already be paid.
-   * This computer paints one job at a time.
+   * This computer paints and films one job at a time.
    */
   const pump = () => {
     for (const id of stopping ? [] : [...waiting]) {
       const entry = find(id), open = entry && !FINISHED.includes(entry.status);
       if (open) {
-        const local = isLocalModel(entry.request.model), busy = [...active.values()].filter((other) => isLocalModel(other.entry.request.model) === local).length;
+        const local = isOwn(entry.request.model), busy = [...active.values()].filter((other) => isOwn(other.entry.request.model) === local).length;
         if (local ? busy > 0 : busy >= config.concurrency || !keys.get('fal')) continue;
       }
       waiting = waiting.filter((other) => other !== id);
@@ -324,16 +338,20 @@ export function createJobs({ db, store, catalogue, fal, keys, events, config, pa
 
   return {
     async generate(input: GenerateRequest): Promise<Job> {
-      if (isLocalModel(input.model)) {
-        const { name, task } = await painter.check(input);
-        return enqueue({ ...input, task }, name, Array.from({ length: input.count ?? 1 }, (): Run => ({ count: 1, state: 'waiting', ticket: null, saved: 0, error: null, ...(input.seed === undefined ? { seed: painter.seed() } : {}) })));
+      const pictures = (request: GenerateRequest) => {
+        for (const id of [request.image, request.endImage, ...(request.references ?? [])]) {
+          if (id && store.get(id)?.kind !== 'image') throw new Problem(400, store.get(id) ? 'Only pictures can be used here. Choose a picture, or save a frame of the video first.' : 'A chosen picture is no longer in the library. Choose it again.');
+        }
+      };
+      if (isOwn(input.model)) {
+        const maker = isFilmModel(input.model) ? filmer : painter, { name, task } = await maker.check(input);
+        pictures(input);
+        return enqueue({ ...input, task }, name, Array.from({ length: input.count ?? 1 }, (): Run => ({ count: 1, state: 'waiting', ticket: null, saved: 0, error: null, ...(input.seed === undefined ? { seed: maker.seed() } : {}) })));
       }
       if (!keys.get('fal')) throw new Problem(409, 'Add your fal.ai key in Settings to generate with these models.');
       const [doc, summary] = await Promise.all([catalogue.schema(input.model), catalogue.summary(input.model)]);
       const request: GenerateRequest = { ...input, task: summary.task };
-      for (const id of [request.image, request.endImage, ...(request.references ?? [])]) {
-        if (id && store.get(id)?.kind !== 'image') throw new Problem(400, store.get(id) ? 'Only pictures can be used here. Choose a picture, or save a frame of the video first.' : 'A chosen picture is no longer in the library. Choose it again.');
-      }
+      pictures(request);
       const runs = splitCount(doc, request.task, request.count ?? 1).map((count): Run => ({ count, state: 'waiting', ticket: null, saved: 0, error: null }));
       // A rehearsal with stand-in addresses, so mistakes are reported now and not after a minute in a queue.
       const stand = (id?: string) => (id ? 'https://fal.media/picture.png' : undefined);

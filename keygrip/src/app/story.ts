@@ -63,7 +63,7 @@ async function written(brief: StoryBrief, signal?: AbortSignal, who?: Writer, on
   if (!w || w === 'chat') { if (brief.verbatim) return plainStory(brief.topic, brief.format); throw nobody(); }
   if (w === 'claude' || w === 'local') return readStory(await api('api/story', { json: { brief }, signal }), brief);
   const { system, prompt } = storyPrompt([brief], w === 'chrome');
-  return readStory(await ask(w, system, prompt, storySchema(brief.format), signal, onDownload), brief);
+  return readStory(await ask(w, system, prompt, storySchema(brief.format, brief.filmed), signal, onDownload), brief);
 }
 export async function suggestIdeas(channel: string, count: number, avoid: string[], format: string | null, language?: Lang, signal?: AbortSignal): Promise<Idea[]> {
   const w = (await automatic())?.id; if (!w) throw nobody();
@@ -134,7 +134,8 @@ const splitOf = (k: Pick<Kit, 'split'>): Split | undefined => (k.split ? { ...SP
 const partOf = (k: Pick<Kit, 'shape' | 'split'>) => sharedAspect(splitOf(k), frameOf(k));
 /** One source per line. A line nothing was found for borrows from a neighbour, or from the shelf, so there is always a film. */
 export async function picturesFor(story: Story, kit: Pick<Kit, 'pictures' | 'shape' | 'split'>, mine: string[], onEach?: (done: number, total: number) => void, signal?: AbortSignal): Promise<Found> {
-  const how = kit.pictures, aspect = partOf(kit), own = mine.length ? mine : fromShelf(story), total = story.lines.length;
+  // A film of AI clips starts out as pictures, so that it can be watched while the clips are made one by one.
+  const how = kit.pictures !== 'film' ? kit.pictures : useLibrary.getState().status?.local?.painter ? 'make' : 'stock', aspect = partOf(kit), own = mine.length ? mine : fromShelf(story), total = story.lines.length;
   if (how === 'mine' || (how === 'make' ? !canPaint() : !canSearch())) return { sources: story.lines.map((_, i) => own[i % own.length]), missing: [], why: '' };
   const used = new Set<string>(), got = new Array<string | null>(total).fill(null); let done = 0, problem: unknown = null;
   onEach?.(0, total);
@@ -165,7 +166,7 @@ export async function buildStory(story: Story, sources: string[], kit: Kit, chan
     else if (s.clip.length > 8) s.clip = { ...s.clip, start: s.clip.length * 0.2, length: s.clip.length * 0.8 };
     const titles = kit.cards && l.card ? [cardTitle(l.card)] : [];
     // The voice carries the film; the camera and the weather stay in the room behind it.
-    shots.push({ ...s, line: l.say, titles, brief: { picture: l.picture, search: l.search }, look: { id: lookById.has(look) ? look : 'none', amount: 1 }, sound: { ...s.sound, volume: 0.45 } });
+    shots.push({ ...s, line: l.say, titles, brief: { picture: l.picture, search: l.search, ...(l.action ? { action: l.action } : null) }, look: { id: lookById.has(look) ? look : 'none', amount: 1 }, sound: { ...s.sound, volume: 0.45 } });
   }
   const cuts = kit.cuts === 'hard' ? [] : kit.cuts === 'soft' ? SOFT : MIXED;
   if (cuts.length) shots.slice(0, -1).forEach((s, i) => { const kind = cuts[i % cuts.length]; if (kind !== 'cut') film.joins[s.id] = { kind, duration: FOR[kind] ?? 0.5 }; });
@@ -191,14 +192,14 @@ export async function lookFor(shots: Shot[], aspect: number, onEach: (done: numb
 export type Step = { at: 'writing'; download?: number } | { at: 'pictures'; done: number; total: number } | { at: 'cutting' };
 export async function makeStory(o: { brief: StoryBrief; kit: Kit; mine: string[]; /** A plan that is already written. */ story?: Story; writer?: Writer; channel?: string; onStep?: (s: Step) => void; signal?: AbortSignal }): Promise<{ film: Film; missing: number; why: string; /** Openings that were asked for and could not be written. */ short: number }> {
   o.onStep?.({ at: 'writing' });
-  const story = o.story ?? (await writeStory({ ...o.brief, format: o.kit.format ?? undefined, openings: o.kit.openings, language: o.brief.language ?? writeIn(o.brief.topic, o.kit.narration.voice) }, o.signal, o.writer, (download) => o.onStep?.({ at: 'writing', download }))), { sources, missing, why } = await picturesFor(story, o.kit, o.mine, (done, total) => o.onStep?.({ at: 'pictures', done, total }), o.signal);
+  const story = o.story ?? (await writeStory({ ...o.brief, filmed: o.kit.pictures === 'film' || undefined, format: o.kit.format ?? undefined, openings: o.kit.openings, language: o.brief.language ?? writeIn(o.brief.topic, o.kit.narration.voice) }, o.signal, o.writer, (download) => o.onStep?.({ at: 'writing', download }))), { sources, missing, why } = await picturesFor(story, o.kit, o.mine, (done, total) => o.onStep?.({ at: 'pictures', done, total }), o.signal);
   o.onStep?.({ at: 'cutting' });
-  const built = await buildStory(story, sources, o.kit, o.channel), more = o.kit.openings - 1; let film: Film = { ...built, shots: built.shots.map((s, i) => (missing.includes(i) ? { ...s, standIn: true } : s)) };
+  const built = await buildStory(story, sources, o.kit, o.channel), more = o.kit.openings - 1; let film: Film = { ...built, shots: built.shots.map((s, i) => (missing.includes(i) && o.kit.pictures !== 'film' ? { ...s, standIn: true } : s)) };
   if (more > 0) {
     const hooks = (story.hooks?.length ? story.hooks : await writeHooks(film, more, o.signal, o.kit.format).catch((e: unknown) => { if (o.signal?.aborted) throw e; return []; })).slice(0, more);
     film = addOpenings(film, o.kit.cards ? hooks : hooks.map((h) => ({ ...h, card: null })));
   }
-  return { film, missing: missing.length, why, short: Math.max(0, more + 1 - openingsOf(film).length) };
+  return { film, missing: o.kit.pictures === 'film' ? 0 : missing.length, why, short: Math.max(0, more + 1 - openingsOf(film).length) };
 }
 
 /** One of the stories that come with the app, cut by the same rules as every other film. */
@@ -213,8 +214,10 @@ export async function makeExample(id: string): Promise<Film> {
 export function creditsOf(film: Film): string[] {
   const out = new Map<string, string>();
   for (const s of film.shots) {
-    const p = (assetOf(s.source)?.recipe as { stock?: StockPicture } | null)?.stock; if (p?.mustCredit) out.set(`${p.source}:${p.id}`, `${p.title ? `"${p.title}" by ` : p.kind === 'video' ? 'Video by ' : 'Photo by '}${p.author || 'unknown'}, ${p.license}, ${SOURCES[p.source]}, ${p.page}`);
-    const sample = s.source.startsWith('sample:') ? SAMPLES.find((x) => x.id === s.source.slice(7)) : undefined; if (sample?.set) out.set(s.source, `Image: ${sample.by}`);
+    for (const source of new Set([s.source, s.brief?.still ?? s.source])) {
+    const p = (assetOf(source)?.recipe as { stock?: StockPicture } | null)?.stock; if (p?.mustCredit) out.set(`${p.source}:${p.id}`, `${p.title ? `"${p.title}" by ` : p.kind === 'video' ? 'Video by ' : 'Photo by '}${p.author || 'unknown'}, ${p.license}, ${SOURCES[p.source]}, ${p.page}`);
+    const sample = source.startsWith('sample:') ? SAMPLES.find((x) => x.id === source.slice(7)) : undefined; if (sample?.set) out.set(source, `Image: ${sample.by}`);
+    }
   }
   return [...out.values()];
 }

@@ -11,6 +11,7 @@ import { setLength } from '../state/script.ts';
 import { onTime } from '../play/player.ts';
 import { toast, ui } from '../state/ui.ts';
 import { Button, Choice, EditableName, Empty, Group, seconds, Slider, Toggle } from './controls.tsx';
+import { TakeGroup } from './Filming.tsx';
 import { Icon } from './icons.tsx';
 import { effectPatch, movePatch } from './patches.ts';
 
@@ -20,7 +21,7 @@ const signed = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`;
 export function Inspector() {
   const shot = useShot();
   if (!shot) return <div className="inspector"><Empty title="No shot selected"><p>Add a picture, and its camera settings appear here.</p></Empty></div>;
-  return <div className="inspector" key={shot.id}><ShotHead shot={shot} />{!shot.clip && <Camera shot={shot} />}<Pace shot={shot} />{!shot.clip && <Effects shot={shot} />}{!shot.clip && <LensGroup shot={shot} />}<Picture shot={shot} /><SoundGroup shot={shot} /></div>;
+  return <div className="inspector" key={shot.id}><ShotHead shot={shot} /><TakeGroup shot={shot} />{!shot.clip && <Camera shot={shot} />}<Pace shot={shot} />{!shot.clip && <Effects shot={shot} />}{!shot.clip && <LensGroup shot={shot} />}<Picture shot={shot} /><SoundGroup shot={shot} /></div>;
 }
 
 function ShotHead({ shot }: { shot: Shot }) {

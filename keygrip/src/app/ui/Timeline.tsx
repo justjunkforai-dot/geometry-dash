@@ -10,6 +10,8 @@ import { now, onTime, pause, seekFilm, usePlayer } from '../play/player.ts';
 import { useMusic } from '../play/music.ts';
 import { TileCanvas } from './Tile.tsx';
 import { Button, seconds, Slider } from './controls.tsx';
+import { ClipStrip } from './ClipStrip.tsx';
+import { TakeTag } from './Filming.tsx';
 import { Icon } from './icons.tsx';
 import { shotLabel } from './Inspector.tsx';
 import { effectPatch, movePatch } from './patches.ts';
@@ -72,7 +74,7 @@ function Clip({ p, scale, on, onDrop, all, beats }: { p: Placed; scale: number; 
     <div className="clip" data-on={on || undefined} data-dragging={shift !== 0 || undefined} style={{ left: p.start * scale, width: Math.max(18, w - 3), transform: shift ? `translateX(${shift}px)` : undefined }}>
       <button type="button" className="clip-body" aria-pressed={on} aria-label={`Shot ${p.index + 1}: ${shotLabel(shot)}, ${seconds(shot.duration)}`} onClick={() => select(shot.id)} onPointerDown={(e) => { drag.current = { x: e.clientX, moved: false, to: p.index }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onKeyDown={(e) => { if (e.key === 'Delete' || e.key === 'Backspace') { e.stopPropagation(); removeShot(shot.id); } if (e.altKey && e.key === 'ArrowLeft' && p.index > 0) { e.preventDefault(); e.stopPropagation(); moveShot(shot.id, p.index - 1); } if (e.altKey && e.key === 'ArrowRight' && p.index < all.length - 1) { e.preventDefault(); e.stopPropagation(); moveShot(shot.id, p.index + 1); } }}>
-        <span className="clip-frames">{shot.clip ? <span className="clip-video"><Icon name="film" size={18} /></span> : Array.from({ length: n }, (_, i) => <TileCanvas key={i} spec={{ kind: 'frame', shot, t: (i + 0.5) / n }} />)}</span>
+        <span className="clip-frames">{shot.clip ? <ClipStrip shot={shot} count={n} /> : Array.from({ length: n }, (_, i) => <TileCanvas key={i} spec={{ kind: 'frame', shot, t: (i + 0.5) / n }} />)}</span><TakeTag shot={shot.id} />
         <span className="clip-foot">{chips(shot).map((c, i) => <i key={i} style={{ background: c }} />)}<span>{shotLabel(shot)}</span></span>
       </button>
       <span className="clip-trim" role="slider" aria-label={`Length of ${shotLabel(shot)}`} aria-valuenow={shot.duration} aria-valuetext={seconds(shot.duration)} tabIndex={on ? 0 : -1} onPointerDown={(e) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); select(shot.id); }} onPointerMove={trim} onKeyDown={(e) => { const d = e.key === 'ArrowRight' ? 0.1 : e.key === 'ArrowLeft' ? -0.1 : 0; if (d) { e.preventDefault(); e.stopPropagation(); setLength(shot.id, Math.max(0.5, Math.round((shot.duration + d) * 10) / 10)); } }} />

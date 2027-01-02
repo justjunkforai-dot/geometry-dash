@@ -24,6 +24,7 @@ import { ChannelsView } from './views/Channels.tsx';
 import { ScriptPanel } from './ui/Script.tsx';
 import { PictureDialog } from './ui/PictureDialog.tsx';
 import { CoverDialog } from './ui/Cover.tsx';
+import { FilmerDialog, TakeDialog } from './ui/Filming.tsx';
 import { OpeningsDialog } from './ui/Openings.tsx';
 import { PostDialog } from './ui/Post.tsx';
 import { RecordDialog } from './ui/OwnVoice.tsx';
@@ -41,7 +42,7 @@ export function App() {
       {view === 'channels' && <ChannelsView />}
       {view === 'generate' && <GenerateView />}
       {view === 'library' && <LibraryView />}
-      {dialog === 'export' && <ExportDialog />}{dialog === 'director' && <DirectorDialog />}{dialog === 'films' && <FilmsDialog />}{dialog === 'picture' && <PictureDialog />}{dialog === 'post' && <PostDialog />}{dialog === 'record' && <RecordDialog />}{dialog === 'openings' && <OpeningsDialog />}{dialog === 'cover' && <CoverDialog />}{dialog === 'keys' && <KeysDialog />}
+      {dialog === 'export' && <ExportDialog />}{dialog === 'director' && <DirectorDialog />}{dialog === 'films' && <FilmsDialog />}{dialog === 'picture' && <PictureDialog />}{dialog === 'post' && <PostDialog />}{dialog === 'record' && <RecordDialog />}{dialog === 'openings' && <OpeningsDialog />}{dialog === 'cover' && <CoverDialog />}{dialog === 'keys' && <KeysDialog />}{dialog === 'take' && <TakeDialog />}{dialog === 'filmer' && <FilmerDialog />}
       <DropTarget /><Toasts />
     </div>
   );

@@ -4,6 +4,7 @@
  */
 import { writeRule } from '../../src/engine/voice/languages.ts';
 import { z } from 'zod';
+import { ACTION } from '../../src/engine/filming.ts';
 import { LOOKS } from '../../src/engine/looks/catalog.ts';
 import { SCORES } from '../../src/engine/sound/score.ts';
 import { splitScript } from '../../src/engine/narration.ts';
@@ -107,7 +108,7 @@ async function pictures(ask: Ask, brief: StoryBrief, lines: Said[], rules: Rules
     const some = lines.slice(from, from + BATCH);
     note(`Choosing pictures ${from + 1} to ${from + some.length} of ${lines.length}`);
     const one = z.object({
-      picture: z.string().catch(''), search: z.string().catch(''), move: oneOf(rules.moves).catch(''),
+      picture: z.string().catch(''), ...(brief.filmed ? { action: z.string().catch('') } : {}), search: z.string().catch(''), move: oneOf(rules.moves).catch(''),
       effect: oneOf(rules.effects).nullable().catch(null),
     });
     // One named place for each line, so that no picture can slip to the line next to it.
@@ -120,13 +121,13 @@ async function pictures(ask: Ask, brief: StoryBrief, lines: Said[], rules: Rules
       `<script>\n${some.map(({ say }, i) => `line${from + i + 1}: ${say.replaceAll('*', '')}`).join('\n')}\n</script>`,
       `Describe the picture for each of these ${some.length} lines.`,
     ].filter(Boolean).join('\n\n');
-    const answer = await ask({ system: PAINTER, brief: task, shape, signal, tooLong: 'The pictures grew too long to finish. Ask for a shorter video.' });
+    const answer = await ask({ system: brief.filmed ? `${PAINTER}\n10. "action": ${ACTION.slice(ACTION.indexOf('"action"') + 9)}` : PAINTER, brief: task, shape, signal, tooLong: 'The pictures grew too long to finish. Ask for a shorter video.' });
     world ||= tidyLine(answer.world).replace(/[.,;\s]+$/, '');
     some.forEach(({ say, card }, i) => {
-      const { picture, search, move, effect } = answer[`line${from + i + 1}`];
+      const { picture, search, move, effect, ...more } = answer[`line${from + i + 1}`], action = 'action' in more ? tidyLine(String(more.action)) : '';
       // The shared look goes into every picture by code: a small model forgets it after the third.
       const scene = tidyLine(picture) || say.replaceAll('*', '');
-      out.push({ say, card, picture: world ? `${scene.replace(/[.\s]+$/, '')}. ${world}.` : scene, search: search.trim() || keywords(tidyLine(picture) || say), move, effect });
+      out.push({ say, card, picture: world ? `${scene.replace(/[.\s]+$/, '')}. ${world}.` : scene, ...(action ? { action } : {}), search: search.trim() || keywords(tidyLine(picture) || say), move, effect });
     });
   }
   return out;

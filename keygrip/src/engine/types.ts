@@ -70,7 +70,7 @@ export interface Shot {
   /** Seconds of quiet the person added after the line. */
   pause?: number;
   /** What the writer wanted to see here, kept so another picture can be found or made later. */
-  brief?: { picture: string; search: string };
+  brief?: { picture: string; search: string; /** What moves in it, for when it is filmed. */ action?: string; /** The picture an AI clip was made from. */ still?: string };
   /** The picture only holds the place, because none was found for this line yet. */
   standIn?: boolean;
   /** Set when the source is a video: the shot plays this part of it instead of filming a photo. */
@@ -238,6 +238,21 @@ export interface ModelDetail extends ModelSummary {
   params: ModelParam[];
 }
 
+/** Files of a video model on their way to this computer. */
+export interface FilmDownload { done: number; total: number; /** Bytes per second. */ speed: number | null; file: string; checking: boolean; error: string | null }
+export interface FilmModel {
+  id: string; name: string; about: string; licence: string; sound: boolean;
+  /** All files together, and those that are still missing. */
+  bytes: number; missing: number; files: { name: string; folder: string; bytes: number; url: string }[];
+  /** What it can start from right now. */
+  ready: ('image' | 'text')[];
+  durations: string[]; resolutions: string[]; resolution: string;
+  /** ComfyUI has to be updated first. */
+  old: boolean; download: FilmDownload | null;
+}
+/** AI video on this computer: whether ComfyUI runs, on what, and with which models. */
+export interface FilmStatus { running: boolean; version: string; card: string; vram: number; ram: number; /** Keygrip can reach its folders. */ here: boolean; free: number | null; models: FilmModel[] }
+
 export interface GenerateRequest {
   model: string;
   task: Task;
@@ -254,6 +269,10 @@ export interface GenerateRequest {
   seed?: number;
   count?: number;
   params?: Record<string, string | number | boolean>;
+  /** Where to cut when the picture has another shape than the clip. */
+  focus?: { x: number; y: number };
+  /** The shot this is for. It takes its place there once it is finished, even when the page was closed meanwhile. */
+  for?: { film: string; shot: string; /** What the shot showed when it was asked for. If that changed since, the clip only goes to the library. */ source: string };
 }
 
 export type JobStatus = 'queued' | 'running' | 'saving' | 'done' | 'failed' | 'cancelled';
@@ -279,7 +298,7 @@ export interface ServerStatus {
   elevenlabs: boolean;
   pexels: boolean;
   /** Free models found on this computer: the name of one that writes and of one that makes pictures, or null. */
-  local: { writer: string | null; painter: string | null };
+  local: { writer: string | null; painter: string | null; /** The video model that can film a picture right now. */ filmer: string | null };
   /** True when the server wants a password before doing anything. */
   locked: boolean;
 }
@@ -304,6 +323,8 @@ export interface StoryBrief {
   /** What the video is about, or the full script when `verbatim` is set. */
   topic: string;
   verbatim?: boolean;
+  /** A video model will film the shots, so the writer also says what moves. */
+  filmed?: boolean;
   /** Target length when spoken. */
   seconds: number;
   /** The channel's subject, voice and audience in the user's own words. */
@@ -324,6 +345,8 @@ export interface StoryLine {
   /** Two to four plain words that find such a picture in a stock library. */
   search: string;
   move: string;
+  /** What happens in the picture while the line is spoken. Only asked for when a video model films the shots. */
+  action?: string;
   effect: string | null;
   /** One to three big words on screen while the line starts: a number, a time, a place. */
   card?: string | null;
@@ -366,7 +389,7 @@ export interface Kit {
   cuts: 'hard' | 'soft' | 'mixed';
   seconds: number;
   /** `footage` looks for video clips first and falls back to photos. */
-  pictures: 'stock' | 'footage' | 'make' | 'mine';
+  pictures: 'stock' | 'footage' | 'make' | 'mine' | 'film';
   format: string | null;
   edit: Edit;
   /** Big words behind or over the subject, when the writer gives them. */

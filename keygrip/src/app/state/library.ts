@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Asset, Job, ServerStatus } from '../../engine/types.ts';
+import type { Asset, FilmStatus, Job, ServerStatus } from '../../engine/types.ts';
 import { newId } from '../../engine/shot.ts';
 import { db } from './db.ts';
 
@@ -8,8 +8,8 @@ import { db } from './db.ts';
  * the same library lives in the browser. The rest of the app does not need to know which.
  */
 export type Mode = 'starting' | 'browser' | 'server';
-interface LibraryState { mode: Mode; status: ServerStatus | null; assets: Asset[]; jobs: Job[]; more: boolean }
-export const useLibrary = create<LibraryState>(() => ({ mode: 'starting', status: null, assets: [], jobs: [], more: false }));
+interface LibraryState { mode: Mode; status: ServerStatus | null; assets: Asset[]; jobs: Job[]; /** AI video on this computer, once somebody asked about it. */ film: FilmStatus | null; more: boolean }
+export const useLibrary = create<LibraryState>(() => ({ mode: 'starting', status: null, assets: [], jobs: [], film: null, more: false }));
 
 /** The published demo is a plain folder of files, so there is nothing to ask. */
 const STATIC = import.meta.env.VITE_STATIC === '1';
@@ -60,8 +60,20 @@ async function openServer() {
       return { jobs: s.jobs.some((j) => j.id === job.id) ? s.jobs.map((j) => (j.id === job.id ? job : j)) : [job, ...s.jobs], assets: fresh.length ? [...fresh, ...s.assets] : s.assets };
     });
   });
+  events.addEventListener('film', (e) => setFilm(JSON.parse((e as MessageEvent<string>).data) as FilmStatus));
   events.addEventListener('job-removed', (e) => { const { id } = JSON.parse((e as MessageEvent<string>).data) as { id: string }; useLibrary.setState((s) => ({ jobs: s.jobs.filter((j) => j.id !== id) })); });
 }
+
+const readiness = (f: FilmStatus | null) => f?.models.map((m) => m.ready.join()).join('|') ?? '';
+function setFilm(film: FilmStatus) {
+  const before = readiness(useLibrary.getState().film); useLibrary.setState({ film });
+  // Something became usable, or stopped being so: every list of models has to know.
+  if (before !== readiness(film)) void refreshStatus().catch(() => {});
+}
+/** Looks for ComfyUI and its models. */
+export async function lookForFilm(signal?: AbortSignal) { if (useLibrary.getState().mode === 'server') setFilm(await api<FilmStatus>('api/film', { signal })); }
+export const downloadFilm = async (model: string) => setFilm(await api<FilmStatus>('api/film/download', { json: { model } }));
+export const stopFilmDownload = async (model: string) => setFilm(await api<FilmStatus>('api/film/stop', { json: { model } }));
 
 export async function login(password: string) { await api('api/login', { json: { password } }); await connect(); }
 export async function refreshStatus() { if (useLibrary.getState().mode === 'server') useLibrary.setState({ status: await api<ServerStatus>('api/status') }); }

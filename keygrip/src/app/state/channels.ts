@@ -3,6 +3,7 @@ import { withFormat } from '../../engine/formats.ts';
 import { versionName, versionsOf } from '../../engine/openings.ts';
 import { newId } from '../../engine/shot.ts';
 import type { Asset, Channel, Film, Idea, Kit, Project } from '../../engine/types.ts';
+import { filmedWhole } from '../filming.ts';
 import { exportFilm, type Size } from '../play/export.ts';
 import { speakFilm } from '../play/voice.ts';
 import { sourceOf } from '../ui/KitFields.tsx';
@@ -20,7 +21,7 @@ interface State {
   open: string | null;
   orders: Order[];
 }
-export type Stage = 'waiting' | 'making' | 'speaking' | 'rendering' | 'done' | 'failed';
+export type Stage = 'waiting' | 'making' | 'speaking' | 'filming' | 'rendering' | 'done' | 'failed';
 /** One video on its way: written, illustrated, spoken and, when asked, rendered. */
 export interface Order { id: string; channel: string; idea: Idea; stage: Stage; step: Step | null; note: string; render: boolean; film?: string; progress: number; stop: AbortController }
 export const useChannels = create<State>(() => ({ channels: [], open: prefs.get<string | null>('channel', null), orders: [] }));
@@ -82,6 +83,8 @@ async function work() {
         }
         patch(o.id, { stage: 'speaking' });
         film = await speakFilm(film, (done, total) => patch(o.id, { progress: done / Math.max(1, total) }), signal); await storeFilm(film);
+        // After the voice, because only then it is known how long each clip has to be.
+        if (channel && sourceOf(channel.kit) === 'film' && film.shots.some((s) => !s.clip)) { patch(o.id, { stage: 'filming', progress: 0 }); film = await filmedWhole(film, (done, total) => patch(o.id, { progress: done / total }), signal); await storeFilm(film); }
         if (o.render) {
           patch(o.id, { stage: 'rendering', progress: 0 });
           const all = versionsOf(film);

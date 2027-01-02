@@ -9,6 +9,7 @@ import { useChannels } from '../state/channels.ts';
 import { prefs } from '../state/db.ts';
 import { problem, toast, ui } from '../state/ui.ts';
 import { fullKit, makeStory, type Step } from '../story.ts';
+import { filmAll } from '../filming.ts';
 import { Button, Choice } from './controls.tsx';
 import { ChatWriter, FormatPicker, useWriter, WriterPicker } from './Formats.tsx';
 import { KitFields, Picker, sourceOf } from './KitFields.tsx';
@@ -26,7 +27,8 @@ export function StoryMaker({ pictures, picks, onMake }: { pictures: string[]; /*
     const stop = new AbortController(); setRun({ stop, step: null });
     try {
       const { film, missing, why, short } = await makeStory({ brief, story: chat ? pasted! : undefined, writer: who?.id === 'chat' ? undefined : who?.id, kit: { ...kit, pictures: from }, mine: pictures, channel: chosen?.id, signal: stop.signal, onStep: (step) => setRun((r) => r && { ...r, step }) });
-      onMake(Promise.resolve(film)); if (missing) { toast(`${why ? `${why} ` : ''}${missing === film.shots.length ? 'The film uses stand-in pictures for now.' : missing === 1 ? 'One line has a stand-in picture for now.' : `${missing} lines have stand-in pictures for now.`}`, { for: 9000 }); ui({ panel: 'script', script: 'lines' }); }
+      onMake(Promise.resolve(film)); if (from === 'film') { ui({ panel: 'script', script: 'lines' }); void filmAll(film, 'best').then((jobs) => toast(`${jobs.length} clips are on their way. Watch the film with pictures until then.`, { for: 9000 }), problem); }
+      if (missing) { toast(`${why ? `${why} ` : ''}${missing === film.shots.length ? 'The film uses stand-in pictures for now.' : missing === 1 ? 'One line has a stand-in picture for now.' : `${missing} lines have stand-in pictures for now.`}`, { for: 9000 }); ui({ panel: 'script', script: 'lines' }); }
       if (short) toast(openingsOf(film).length > 1 ? 'Some of the other openings could not be written. Add them under Script.' : 'The other openings could not be written. Add them under Script.', { for: 9000 });
     } catch (e) { problem(e); } finally { setRun(null); }
   };

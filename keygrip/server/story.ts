@@ -21,7 +21,7 @@ const language = z.enum(['en', 'hi', 'es', 'fr', 'it', 'pt']).optional();
 const format = z.string().trim().max(40).nullish().transform((id) => id || undefined);
 export const StoryBody = z.object({
   topic: z.string('Write what the video is about first.').trim().min(1, 'Write what the video is about first.').max(8000, 'Shorten the text to under 8000 characters.'),
-  verbatim: z.boolean().optional(),
+  verbatim: z.boolean().optional(), filmed: z.boolean().optional(),
   seconds: z.number().min(5, 'A story needs at least 5 seconds.').max(240, 'A story can run up to 240 seconds.'),
   channel, tone: z.string().trim().max(300, 'Describe the tone in under 300 characters.').optional(), format, language,
 }) satisfies z.ZodType<StoryBrief>;

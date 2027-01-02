@@ -99,7 +99,7 @@ function Ideas({ channel, made, set }: { channel: Channel; made: Film[]; set: (p
   );
 }
 
-const say = (o: Order) => (o.stage === 'waiting' ? 'Waiting' : o.stage === 'making' ? stepText(o.step) : o.stage === 'speaking' ? `Speaking, ${Math.round(o.progress * 100)}%` : o.stage === 'rendering' ? `Rendering, ${Math.round(o.progress * 100)}%` : o.note);
+const say = (o: Order) => (o.stage === 'waiting' ? 'Waiting' : o.stage === 'making' ? stepText(o.step) : o.stage === 'speaking' ? `Speaking, ${Math.round(o.progress * 100)}%` : o.stage === 'filming' ? `Filming, ${Math.round(o.progress * 100)}%` : o.stage === 'rendering' ? `Rendering, ${Math.round(o.progress * 100)}%` : o.note);
 const shareOf = (o: Order) => (o.stage === 'waiting' || o.stage === 'failed' ? 0 : o.stage === 'making' ? (o.step?.at === 'pictures' ? 0.1 + (0.3 * o.step.done) / Math.max(1, o.step.total) : o.step?.at === 'cutting' ? 0.4 : 0.05) : o.stage === 'speaking' ? 0.4 + o.progress * (o.render ? 0.2 : 0.6) : 0.6 + o.progress * 0.4);
 
 function Videos({ films, orders }: { films: Film[]; orders: Order[] }) {

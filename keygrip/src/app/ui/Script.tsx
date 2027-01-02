@@ -21,6 +21,7 @@ import { problem, toast, ui, useUi } from '../state/ui.ts';
 import { lookFor } from '../story.ts';
 import { Button, Empty, seconds, Slider, Toggle } from './controls.tsx';
 import { EnergyFields } from './Formats.tsx';
+import { FilmEveryLine, TakeTag } from './Filming.tsx';
 import { Picker } from './KitFields.tsx';
 import { OpeningsBar } from './Openings.tsx';
 import { SplitFields } from './Split.tsx';
@@ -57,6 +58,7 @@ function Lines() {
       {!written && <Paste />}
       {written && <OtherLanguage />}
       {film.shots.some((s) => s.standIn) && <FindPictures />}
+      <FilmEveryLine />
       {film.shots[0]?.line && film.shots.length > 1 && <OpeningsBar />}
       <ol>{film.shots.map((s, i) => <Line key={s.id} shot={s} index={i} on={s.id === shotId} state={stateOf(film, s, takes)} last={i === film.shots.length - 1} />)}</ol>
       {error ? <p className="warn" role="alert">{error} <button type="button" className="link" onClick={retryVoice}>Try again</button></p> : download !== null && <p className="fine" role="status">The voice is downloading, {Math.round(download * 100)}%. This happens once.</p>}
@@ -114,11 +116,11 @@ function Line({ shot, index, on, state, last }: { shot: Shot; index: number; on:
   const hear = () => { select(shot.id); ui({ loop: 'shot' }); const p = layout(useFilm.getState().film).placed.find((x) => x.shot.id === shot.id); if (p) seek(p.start); void setSound(true); };
   return (
     <li data-on={on || undefined}>
-      <button type="button" className="line-picture" aria-label={`Change the picture of line ${index + 1}`} title="Change the picture" onClick={() => { select(shot.id); ui({ dialog: 'picture' }); }}><SourceThumb source={shot.source} /></button>
+      <button type="button" className="line-picture" aria-label={`Change the picture of line ${index + 1}`} title="Change the picture" onClick={() => { select(shot.id); ui({ dialog: 'picture' }); }}><SourceThumb source={shot.source} /><TakeTag shot={shot.id} /></button>
       <div className="line-text">
         <textarea ref={box} rows={1} value={text} aria-label={`Line ${index + 1}`} placeholder="Nothing is said here" maxLength={600} spellCheck onFocus={() => { setDraft(shot.line ?? ''); select(shot.id); }} onBlur={() => setDraft(null)} onChange={(e) => write(e.target.value.replace(/\n/g, ' '))} onKeyDown={key}
           onPaste={(e) => { const t = e.clipboardData.getData('text/plain'); if (splitScript(t).length > 1 && !text.trim()) { e.preventDefault(); setDraft(null); layScript(t, shot.id); } }} />
-        <p><span className="num">{seconds(shot.duration)}</span>{STATE[state] && <span data-state={state}>{own && state === 'failed' ? 'Not read yet' : STATE[state]}</span>}<span className="line-tools">{own && text.trim() && <Button kind="quiet" icon="mic" aria-label={`Read line ${index + 1} again`} title="Read this line again" onClick={() => { select(shot.id); ui({ dialog: 'record', reading: shot.id }); }} />}{state === 'ready' && <Button kind="quiet" icon="play" aria-label={`Hear line ${index + 1}`} title="Hear it" onClick={hear} />}<Button kind="quiet" icon="trash" aria-label={`Delete line ${index + 1} and its shot`} title="Delete the line and its shot" onClick={() => removeShot(shot.id)} /></span></p>
+        <p><span className="num">{seconds(shot.duration)}</span>{STATE[state] && <span data-state={state}>{own && state === 'failed' ? 'Not read yet' : STATE[state]}</span>}<span className="line-tools">{own && text.trim() && <Button kind="quiet" icon="mic" aria-label={`Read line ${index + 1} again`} title="Read this line again" onClick={() => { select(shot.id); ui({ dialog: 'record', reading: shot.id }); }} />}<Button kind="quiet" icon="film" aria-label={`Make an AI clip for line ${index + 1}`} title="Make an AI clip" onClick={() => { select(shot.id); ui({ dialog: 'take' }); }} />{state === 'ready' && <Button kind="quiet" icon="play" aria-label={`Hear line ${index + 1}`} title="Hear it" onClick={hear} />}<Button kind="quiet" icon="trash" aria-label={`Delete line ${index + 1} and its shot`} title="Delete the line and its shot" onClick={() => removeShot(shot.id)} /></span></p>
       </div>
     </li>
   );

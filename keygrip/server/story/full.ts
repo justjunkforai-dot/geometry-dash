@@ -1,6 +1,7 @@
 /** Stories by a large model: everything in one answer, and one more round when something is wrong with it. */
 import { writeRule } from '../../src/engine/voice/languages.ts';
 import { z } from 'zod';
+import { ACTION } from '../../src/engine/filming.ts';
 import { LOOKS } from '../../src/engine/looks/catalog.ts';
 import { SCORES } from '../../src/engine/sound/score.ts';
 import type { Story, StoryBrief } from '../../src/engine/types.ts';
@@ -80,7 +81,7 @@ ${format.write}` : ''}`;
 const KEEPER = `This time the words are already written. The script is the user's own and is spoken exactly as it stands. Do not correct, shorten, translate, reorder, add or drop a single word, and keep the punctuation. Your work on the words is only to split the script into lines and to set the stars: break at the end of a sentence or at a natural pause, in short lines where the sentences allow it, never in the middle of a name or a number. Without the stars, the lines joined with spaces are the script again. Everything about pictures, cards, camera, effects, look, music and the post applies as before.`;
 
 export const PostShape = z.object({ titles: z.array(z.string()).describe('Three titles, each under 70 characters'), description: z.string(), tags: z.array(z.string()).describe('5 to 10, without #') });
-const storyShape = ({ moves, effects }: Rules) => z.object({
+const storyShape = ({ moves, effects }: Rules, filmed = false) => z.object({
   question: z.string().describe('The question the first line opens and the last line settles, in one sentence. For your own planning.'),
   world: z.string().describe('The visual world that every picture shares: era, palette, light, medium. For your own planning.'),
   title: z.string(),
@@ -88,6 +89,7 @@ const storyShape = ({ moves, effects }: Rules) => z.object({
     say: z.string().describe('The spoken words, with *stars* around the one that lands, if any'),
     card: z.string().nullable().describe('One to three big words on screen, at most 16 characters, or null'),
     picture: z.string().describe('One frozen moment, complete in itself, for an image model'),
+    action: filmed ? z.string().describe('What moves in the picture during the line, for a video model') : z.string().optional().describe('Leave this out'),
     search: z.string().describe('Two to four plain English words for a stock library'),
     move: oneOf(moves).describe('Id of a camera move'),
     effect: oneOf(effects).nullable().describe('Id of an effect, or null for none'),
@@ -98,7 +100,7 @@ const storyShape = ({ moves, effects }: Rules) => z.object({
 });
 
 export async function fullStory(ask: Ask, brief: StoryBrief, rules: Rules, signal: AbortSignal): Promise<Story> {
-  const { topic, verbatim, seconds, channel, tone } = brief, shape = storyShape(rules), words = wordsOf(topic).length;
+  const { topic, verbatim, seconds, channel, tone } = brief, shape = storyShape(rules, brief.filmed), words = wordsOf(topic).length;
   type Draft = z.infer<typeof shape>;
   const task = [
     verbatim ? `<script>\n${topic}\n</script>` : `<topic>\n${topic}\n</topic>`,
@@ -106,6 +108,7 @@ export async function fullStory(ask: Ask, brief: StoryBrief, rules: Rules, signa
     verbatim ? `Split this script of ${words} words into lines without changing it, and film it.`
       : `Length: ${seconds} seconds when spoken. That is about ${rules.words} words in total, in about ${rules.lines} lines.`,
     writeRule(brief.language, verbatim ? 'the title, the cards and the post' : 'the title, every line, the cards and the post', ' Pictures and search words stay in English.'),
+    brief.filmed ? ACTION : '',
     menu('moves', rules.moves), menu('effects', rules.effects), menu('looks', LOOKS), menu('music', SCORES),
   ].filter(Boolean).join('\n\n');
   const question = {

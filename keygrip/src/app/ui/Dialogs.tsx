@@ -17,7 +17,7 @@ const close = () => ui({ dialog: null });
 
 /** The three places of the app. On a phone they move from the top bar into the films sheet. */
 export function Views({ className }: { className: string }) {
-  const view = useUi((s) => s.view), makes = useLibrary((s) => !!s.status?.fal || !!s.status?.local?.painter);
+  const view = useUi((s) => s.view), makes = useLibrary((s) => s.mode === 'server');
   return <nav className={className} aria-label="Main">{([['studio', 'Studio'], ['channels', 'Channels'], ['generate', 'Generate'], ['library', 'Library']] as const).filter(([id]) => id !== 'generate' || makes || view === id).map(([id, label]) => <button key={id} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => ui({ view: id, dialog: null })}>{label}</button>)}</nav>;
 }
 
@@ -60,6 +60,7 @@ export function KeysDialog() {
         {FREE.map(field)}
         <Local name="A writer on this computer" on={status?.local?.writer} hint="Install Ollama or LM Studio and start a model. Keygrip finds it by itself and writes your scripts with it, for free." href="https://ollama.com/download" />
         <Local name="A painter on this computer" on={status?.local?.painter} hint="Start Stable Diffusion WebUI with its API switched on, and Keygrip makes pictures with it, for free. It needs a good graphics card." href="https://github.com/AUTOMATIC1111/stable-diffusion-webui" />
+        <div className="key"><div><b>AI video on this computer</b><small>{status?.local?.filmer ? 'Found, and used from now on.' : 'Real AI clips, made by your graphics card with ComfyUI, for free.'}</small></div><Button onClick={() => ui({ dialog: 'filmer' })}>{status?.local?.filmer ? 'Models' : 'Set it up'}</Button></div>
         <div className="row"><Button icon="retry" onClick={() => void refreshStatus().catch(problem)}>Look again</Button></div>
         <details className="paid"><summary>Paid services, only if you want them</summary><p className="fine">Keys stay on your server and are never sent to the browser.</p>{PAID.map(field)}</details>
       </> : FREE.map((k) => <KeyField key={k.id} name={k.id} title={k.title} hint={`${k.hint} It is kept in this browser only.`} href={k.href} state={{ set: !!own, source: own ? 'saved' : null, hint: own ? `Ends in ${own.slice(-4)}` : '' }} onSave={(v) => { prefs.set('pexelsKey', v ?? ''); setOwn(v ?? ''); toast(v ? 'Key saved.' : 'Key removed.'); }} />)}

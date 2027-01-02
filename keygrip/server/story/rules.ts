@@ -76,14 +76,14 @@ export const postFaults = (post: Post): string[] => [
 
 export const searchWords = (text: string) => wordsOf(text.replace(/[^\p{L}\p{M}\p{N}\s'-]/gu, ' ')).slice(0, 4).join(' ').toLowerCase();
 
-export interface RawLine { say: string; picture: string; search: string; move: string; effect: string | null; card: string | null }
+export interface RawLine { say: string; picture: string; search: string; move: string; effect: string | null; card: string | null; action?: string }
 
 /** Applies every rule that code can enforce without spoiling the writing. Returns null when a script that must not change was changed. */
 export function tidyLines(raw: RawLine[], brief: StoryBrief, rules: Rules): StoryLine[] | null {
   const say = brief.verbatim ? ownWords(brief.topic, raw.map((line) => line.say)) : raw.map((line) => oneStar(tidyLine(line.say)));
   if (!say) return null;
   const lines = raw.map((line, i): StoryLine => ({
-    say: say[i], picture: plain(tidyLine(line.picture)), search: searchWords(line.search), move: line.move, effect: line.effect, card: rules.cards ? cardText(line.card) : null,
+    say: say[i], picture: plain(tidyLine(line.picture)), ...(line.action?.trim() ? { action: plain(tidyLine(line.action)) } : null), search: searchWords(line.search), move: line.move, effect: line.effect, card: rules.cards ? cardText(line.card) : null,
   })).filter((line) => line.say);
 
   let shown = '';

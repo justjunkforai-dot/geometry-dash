@@ -12,6 +12,7 @@ import { play, redraw, startPlayer } from './app/play/player.ts';
 import { fontReady, textOf } from './app/play/titles.ts';
 import { TALL } from './engine/voice/languages.ts';
 import { useFilm } from './app/state/film.ts';
+import { startFilming } from './app/filming.ts';
 import { warmHost } from './app/host.ts';
 import { problem } from './app/state/ui.ts';
 
@@ -21,6 +22,7 @@ await connect().catch(problem);
 await Promise.all([startFilms(), loadChannels()]).catch(problem);
 root.render(<App />);
 startPlayer();
+startFilming();
 if (!matchMedia('(prefers-reduced-motion: reduce)').matches) play();
 void fontReady().then(redraw);
 // Other scripts bring their letters along when a film first uses them.

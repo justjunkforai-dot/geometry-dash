@@ -1,5 +1,6 @@
 import { guessLang, isFiller, writeRule } from './voice/languages.ts';
 import { EFFECTS } from './effects/catalog.ts';
+import { ACTION } from './filming.ts';
 import { formatById, type Format } from './formats.ts';
 import { LOOKS } from './looks/catalog.ts';
 import { LOCAL_MOVES } from './moves/catalog.ts';
@@ -81,7 +82,7 @@ Put *stars* around the single word a line lands on, in about one line in three.
 "picture" describes one real scene to show during the line: something near, a subject and something far away, with the same style, light and cast throughout. Never text in the picture and never a recognisable real person. "search" is two to four plain English words that find such a picture in a photo library: things, not ideas.
 Moves must differ between neighbours. Most lines have no effect.`;
 const list = (l: { id: string; label: string; hint: string }[], short: boolean) => l.map((m) => (short ? m.id : `${m.id}: ${m.hint}`)).join(short ? ', ' : '\n');
-const SHAPE = (hooks: boolean) => `{"title":string,"look":id,"music":id,"lines":[{"say":string,"card":string or null,"picture":string,"search":string,"move":id,"effect":id or null}],"post":{"titles":[3 strings under 70 characters],"description":string,"tags":[5 to 10 strings without #]}${hooks ? ',"hooks":[{"say":string,"card":string or null}]' : ''}}`;
+const SHAPE = (hooks: boolean, filmed = false) => `{"title":string,"look":id,"music":id,"lines":[{"say":string,"card":string or null,"picture":string,${filmed ? '"action":string,' : ''}"search":string,"move":id,"effect":id or null}],"post":{"titles":[3 strings under 70 characters],"description":string,"tags":[5 to 10 strings without #]}${hooks ? ',"hooks":[{"say":string,"card":string or null}]' : ''}}`;
 export const wordsFor = (seconds: number) => Math.round(seconds * 2.5);
 
 function task(b: StoryBrief, f?: Format): string {
@@ -94,10 +95,10 @@ export function storyPrompt(briefs: StoryBrief[], small = false): { system: stri
   return {
     system: RULES,
     prompt: [
-      task(b, f), writeRule(b.language, b.verbatim ? '"title", "card" and everything in "post"' : '"title", every "say", every "card" and everything in "post"', ' "picture" and "search" stay in English.'),
-      wantHooks(more),
+      task(b, f), writeRule(b.language, b.verbatim ? '"title", "card" and everything in "post"' : '"title", every "say", every "card" and everything in "post"', ` "picture"${b.filmed ? ', "action"' : ''} and "search" stay in English.`),
+      wantHooks(more), b.filmed ? ACTION : '',
       many ? `Write ${briefs.length} separate videos, one for each subject below, in the same order. Every one follows all the rules and has the full length.` : '',
-      `Answer with JSON only, without any text around it: ${many ? `{"videos":[${SHAPE(more > 1)}, ...]}` : SHAPE(more > 1)}`,
+      `Answer with JSON only, without any text around it: ${many ? `{"videos":[${SHAPE(more > 1, b.filmed)}, ...]}` : SHAPE(more > 1, b.filmed)}`,
       `Moves:\n${list(moves, small)}`, effects.length ? `Effects, on about one line in ${f?.every ?? 5}:\n${list(effects, small)}` : 'Use null for every effect.',
       `Looks:\n${list(LOOKS, small)}`, `Music:\n${list(SCORES, small)}`,
       b.channel ? `The channel, in its owner's words:\n${b.channel}` : '',
@@ -120,9 +121,9 @@ The script:
 ${says.map((s, i) => `${i + 1}. ${s}`).join('\n')}`;
 
 const text = { type: 'string' }, maybe = (ids: string[]) => ({ anyOf: [{ type: 'string', enum: ids }, { type: 'null' }] });
-export function storySchema(format?: string): object {
+export function storySchema(format?: string, filmed = false): object {
   const f = formatById.get(format ?? ''), post = { type: 'object', properties: { titles: { type: 'array', items: text }, description: text, tags: { type: 'array', items: text } }, required: ['titles', 'description', 'tags'], additionalProperties: false };
-  const line = { type: 'object', properties: { say: text, card: { anyOf: [text, { type: 'null' }] }, picture: text, search: text, move: { type: 'string', enum: f?.moves ?? SPOKEN_MOVES }, effect: f ? maybe(f.effects) : { type: 'null' } }, required: ['say', 'card', 'picture', 'search', 'move', 'effect'], additionalProperties: false };
+  const line = { type: 'object', properties: { say: text, card: { anyOf: [text, { type: 'null' }] }, picture: text, ...(filmed ? { action: text } : {}), search: text, move: { type: 'string', enum: f?.moves ?? SPOKEN_MOVES }, effect: f ? maybe(f.effects) : { type: 'null' } }, required: ['say', 'card', 'picture', ...(filmed ? ['action'] : []), 'search', 'move', 'effect'], additionalProperties: false };
   return { type: 'object', properties: { title: text, look: { type: 'string', enum: [...LOOK] }, music: { type: 'string', enum: [...SONG] }, lines: { type: 'array', items: line }, post }, required: ['title', 'look', 'music', 'lines', 'post'], additionalProperties: false };
 }
 export const IDEAS_SCHEMA = { type: 'object', properties: { ideas: { type: 'array', items: { type: 'object', properties: { title: text, hook: text }, required: ['title', 'hook'], additionalProperties: false } } }, required: ['ideas'], additionalProperties: false };
@@ -159,7 +160,7 @@ export function readStory(raw: unknown, brief: StoryBrief): Story {
     parts.forEach((part, k) => {
       let move = !k && MOVES.has(l?.move) ? l.move : pool[lines.length % pool.length]; if (move === last) move = pool.find((m) => m !== last)!; last = move;
       const c = str(l?.card, 40).replace(/\*/g, '').toUpperCase(), show = !k && c && c.length <= 18 && c !== card && !/^(NULL|NONE)$/.test(c) ? c : null; if (show) card = show;
-      lines.push({ say: part, picture: str(l?.picture, 1200) || plainLine(part), search: str(l?.search, 80) || keywords(part), move, effect: !k && l?.effect && FX.has(l.effect) ? l.effect : null, card: show });
+      lines.push({ say: part, picture: str(l?.picture, 1200) || plainLine(part), ...(brief.filmed && str(l?.action, 800) ? { action: str(l?.action, 800) } : null), search: str(l?.search, 80) || keywords(part), move, effect: !k && l?.effect && FX.has(l.effect) ? l.effect : null, card: show });
     });
   }
   if (!lines.length) throw new Error('There is no script in this answer. Say a little more about the video and try again.');
