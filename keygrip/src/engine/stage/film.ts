@@ -21,9 +21,11 @@ export const starts = (f: Film): { shot: Shot; from: number }[] => { let from = 
 /** Where in which shot the second `T` falls. */
 export function shotAt(f: Film, T: number): { shot: Shot; from: number } { const all = starts(f); return all.find((s) => T < s.from + s.shot.d - 1e-6) ?? all[all.length - 1]; }
 /** Draws the second `T` of a film. */
-export function drawFilm(L: Lull, film: Film, T: number, said: Record<string, Said>, o: Output) {
+export function drawFilm(L: Lull, film: Film, T: number, said: Record<string, Said>, o: Output) { for (const _ of filmPasses(L, film, T, said, o)); }
+/** The same in small steps, so that the graphics card can rest in between. */
+export function filmPasses(L: Lull, film: Film, T: number, said: Record<string, Said>, o: Output): Generator<number, void> {
   const { shot, from } = shotAt(film, T + 1e-4), all = lines(shot); L.faces = true;
-  L.world.render(T, (time) => {
+  return L.world.passes(T, (time) => {
     const t = time - from, mouths: Mouths = {}; let mouth = 0; for (const s of all) { const v = said[s.id]; if (!v) continue; const q = (t - s.at) * 60, i = Math.floor(q), open = q < 0 || i >= v.env.length ? 0 : mix(v.env[i], v.env[i + 1] ?? 0, q - i); mouths[s.who] = Math.max(mouths[s.who] ?? 0, open); mouth = Math.max(mouth, open); }
     L.clear(); const m = shot.play(L, t, shot.d, mouth, time, mouths); L.faces = false; return m;
   }, o);

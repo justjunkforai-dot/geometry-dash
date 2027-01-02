@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Render the films</title>
+<style>
+:root { --page: #d9d9d7; --card: #ececea; --ink: #1c1c1b; --soft: #5b5b58; --line: #b9b9b5; --white: #fff; --bad: #a3271f; }
+* { box-sizing: border-box; } body { margin: 0; min-height: 100vh; background: var(--page); color: var(--ink); font: 400 17px/1.5 "Archivo Variable", system-ui, sans-serif; display: grid; grid-template-columns: minmax(0, auto) minmax(300px, 420px); gap: 48px; align-items: center; justify-content: center; padding: 32px; }
+label small { color: var(--soft); font-size: 14px; } .two { display: grid; gap: 10px; } button.plain { background: transparent; box-shadow: inset 0 0 0 2px var(--line); }
+.screen { height: min(calc(100vh - 64px), 900px); aspect-ratio: 9 / 16; background: #2a2a29; border-radius: 6px; overflow: hidden; } .screen canvas { display: block; width: 100%; height: 100%; }
+h1 { font-size: 34px; line-height: 1.12; font-weight: 720; margin: 0 0 12px; letter-spacing: -0.015em; } p { margin: 0 0 16px; } .soft { color: var(--soft); font-size: 15px; }
+fieldset { border: 0; padding: 0; margin: 24px 0; display: grid; gap: 8px; } legend { padding: 0; margin-bottom: 8px; font-weight: 620; }
+label { display: flex; gap: 12px; align-items: center; min-height: 52px; padding: 8px 14px; background: var(--card); border: 2px solid transparent; border-radius: 6px; cursor: pointer; } label:has(:checked) { border-color: var(--white); background: #f5f5f3; } label span { flex: 1; } input { accent-color: var(--ink); width: 18px; height: 18px; margin: 0; }
+button, a.save { display: flex; width: 100%; min-height: 56px; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: var(--white); color: var(--ink); font-family: inherit; font-size: 18px; font-weight: 680; line-height: 1; text-decoration: none; cursor: pointer; } button:disabled { opacity: .5; cursor: default; } :is(button, a, input):focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+progress { width: 100%; height: 12px; margin: 0 0 10px; accent-color: var(--ink); } #bad { color: var(--bad); font-weight: 600; } [hidden] { display: none !important; }
+@media (max-width: 820px) { body { grid-template-columns: 1fr; gap: 24px; padding: 20px; } .screen { height: 56vh; margin: 0 auto; } }
+</style>
+</head>
+<body>
+<div class="screen"><canvas id="show" width="1080" height="1920" aria-label="The film while it is being made"></canvas></div>
+<main>
+  <h1>Render a film on your graphics card</h1>
+  <p>Press the button and leave this tab open. The finished video saves itself, with sound and words.</p>
+  <form id="form">
+    <fieldset id="films"><legend>Film</legend></fieldset>
+    <fieldset><legend>How hard your PC works</legend>
+      <label><input type="radio" name="share" value="0.3" checked><span>Gentle<br><small>Works in tiny bursts and rests most of the time. For a weak UPS or power supply.</small></span></label>
+      <label><input type="radio" name="share" value="0.6"><span>Medium<br><small>About twice as fast.</small></span></label>
+      <label><input type="radio" name="share" value="1"><span>Full speed<br><small>Uses everything the card has.</small></span></label>
+    </fieldset>
+    <div class="two"><button id="go" type="submit" value="all">Render the film</button><button id="try" class="plain" type="submit" value="try">Try five seconds first</button></div>
+  </form>
+  <div id="work" hidden><progress id="bar" max="1" value="0"></progress><p id="state" aria-live="polite"></p><button id="stop" type="button">Stop</button></div>
+  <div id="done" hidden><a class="save" id="save">Save the video again</a></div>
+  <p id="bad" role="alert" hidden></p>
+  <p class="soft" id="card" style="margin-top:20px"></p>
+</main>
+<script type="module" src="./render.ts"></script>
+</body>
+</html>

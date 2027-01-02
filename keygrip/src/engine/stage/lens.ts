@@ -55,7 +55,9 @@ export class Lens {
     const was = hide.map((h) => h.visible); hide.forEach((h) => { h.visible = false; }); G.uMirrorOn.value = 0; G.uRes.value.set(this.glass.width, this.glass.height); this.r.setRenderTarget(this.glass); this.r.clear(); this.r.render(scene, t); hide.forEach((h, i) => { h.visible = was[i]; }); G.uMirror.value = this.glass.texture; G.uMirrorOn.value = 1; this.r.shadowMap.needsUpdate = false;
   }
   /** `set` puts the world into the state of a moment and returns where the camera is then. */
-  render(scene: Scene, set: (time: number, sample: number, of: number) => Aim, o: Take) {
+  render(scene: Scene, set: (time: number, sample: number, of: number) => Aim, o: Take) { for (const _ of this.passes(scene, set, o)); }
+  /** The same in small steps, one for each sample, for those who want to rest in between. */
+  *passes(scene: Scene, set: (time: number, sample: number, of: number) => Aim, o: Take): Generator<number, void> {
     const { r } = this, { w, h, samples: n } = o; r.info.reset(); this.size(w, h, o.msaa ?? (n > 5 ? 0 : 4)); const black = new Color(0), auto = r.autoClear; r.autoClear = false; r.shadowMap.autoUpdate = false; r.setRenderTarget(this.sum); r.setClearColor(black, 0); r.clear(true, false, false);
     let cloudy = false, lit = false; scene.traverseVisible((x) => { if (x.layers.mask === 2) cloudy = true; if (x.layers.mask === 4) lit = true; });
     const at = (i: number) => o.time + (n > 1 ? ((i * 0.618034) % 1 - 0.5) * o.shutter : 0), fill = n > 1 && n < 40; let past = fill ? set(at(1), 1, n) : null, then = at(1); const vp = new Matrix4();
@@ -67,6 +69,7 @@ export class Lens {
       if (cloudy) { c.layers.set(1); G.uRes.value.set(this.cloud.width, this.cloud.height); r.setRenderTarget(this.cloud); r.setClearColor(black, 1); r.clear(true, false, false); r.render(scene, c); }
       this.add.uniforms.a.value = this.shot!.texture; this.add.uniforms.z.value = this.shot!.depthTexture; this.add.uniforms.b.value = this.cloud.texture; this.add.uniforms.cloudy.value = cloudy ? 1 : 0; this.add.uniforms.k.value = 1 / n; this.run(this.add, this.sum);
       if (lit) { c.layers.set(2); G.uRes.value.set(w, h); r.setRenderTarget(this.sum); r.render(scene, c); }
+      yield i;
     }
     r.autoClear = auto; const U = (m: RawShaderMaterial, v: Record<string, unknown>) => { for (const k in v) m.uniforms[k].value = v[k]; }, px = (t: { width: number; height: number }) => new Vector2(1 / t.width, 1 / t.height); let from: Texture = this.sum.texture, size: { width: number; height: number } = this.sum;
     this.down.forEach((d, i) => { const m = i ? this.half : this.bright; U(m, { a: from, px: px(size) }); this.run(m, d); from = d.texture; size = d; });

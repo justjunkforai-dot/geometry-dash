@@ -36,9 +36,10 @@ export class World {
   }
   private air(m: Mood, flash: number) { const d = new Vector3(...m.sun).normalize(); G.uSun.value.copy(d); G.uSunCol.value.set(m.sunColour).multiplyScalar(m.sunPower * 0.3); G.uFogCol.value.set(m.fog); G.uFog.value.set(m.thick, m.low, m.halo); G.uWet.value = m.wet; G.uAmb.value = m.amb; G.uClear.value = m.clear; G.uNoon.value = m.noon ?? 0; G.uNight.value = m.night ?? 0; G.uTint.value.set(m.tint ?? '#ffffff'); G.uFlash.value = flash; }
   /** Draws the moment `time`. `set` is called for every sample and moves things. */
-  render(time: number, set: (time: number) => Moment, o: Output) {
+  render(time: number, set: (time: number) => Moment, o: Output) { for (const _ of this.passes(time, set, o)); }
+  passes(time: number, set: (time: number) => Moment, o: Output): Generator<number, void> {
     const { w, h } = o; if (this.r.domElement.width !== w || this.r.domElement.height !== h) this.r.setSize(w, h, false); const first = set(time), grade = { ...GRADE, ...first.mood.grade, ...first.grade };
-    this.lens.render(this.scene, (t, i, n) => {
+    return this.lens.passes(this.scene, (t, i, n) => {
       const m = set(t), { mood } = m, about = m.about ?? m.aim.at, reach = m.reach ?? 3; this.air(mood, m.flash ?? 0); this.scene.environment = this.envs[mood.clear > 0.5 ? ((mood.noon ?? 0) > 0.3 ? 2 : 1) : 0]; this.scene.environmentIntensity = (mood.clear > 0.5 ? 1 : 1.1) * (mood.round ?? 1);
       // The sun is a small disc and the sky a whole half sphere: each sample picks another spot on them.
       const a = Math.PI * 2 * halton(i + 1, 2), q = Math.sqrt(n > 1 ? halton(i + 1, 3) : 0) * 0.035, d = new Vector3(...mood.sun).normalize(); d.x += Math.cos(a) * q; d.z += Math.sin(a) * q; this.light(this.sun, d.normalize(), about, reach); this.sun.color.set(mood.sunColour); this.sun.intensity = mood.sunPower + (m.flash ?? 0) * 5;

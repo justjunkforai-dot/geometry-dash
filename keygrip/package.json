@@ -12,6 +12,7 @@
     "dev": "node scripts/dev.mjs",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "start": "node server/index.ts",
+    "films": "node scripts/render-page.mjs \"Render the films.html\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:browser": "node scripts/browser-test.mjs"
