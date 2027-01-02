@@ -9,7 +9,7 @@ const layer2 = <T extends Mesh>(m: T): T => { m.layers.set(2); m.frustumCulled =
 
 /** The sky of a storm and the sky after it, mixed by `uClear`. Clouds roll past on a flat ceiling. */
 export function sky(): Mesh<SphereGeometry, ShaderMaterial> {
-  cloudNoise(); const m = new ShaderMaterial({ side: BackSide, depthWrite: false, uniforms: { ...shared(), uNoise: G.uNoise, uHole: { value: new Vector3(0, 0, 0) } } as never, vertexShader: 'varying vec3 v; void main(){ v = position; gl_Position = projectionMatrix*viewMatrix*vec4(position*600.+cameraPosition,1.); gl_Position.z = gl_Position.w*.99999; }', fragmentShader: `precision highp sampler3D; ${COMMON} uniform sampler3D uNoise; uniform vec3 uHole; varying vec3 v;
+  cloudNoise(); const m = new ShaderMaterial({ side: BackSide, depthWrite: false, uniforms: { ...shared(), uNoon: G.uNoon, uNight: G.uNight, uTint: G.uTint, uNoise: G.uNoise, uHole: { value: new Vector3(0, 0, 0) } } as never, vertexShader: 'varying vec3 v; void main(){ v = position; gl_Position = projectionMatrix*viewMatrix*vec4(position*600.+cameraPosition,1.); gl_Position.z = gl_Position.w*.99999; }', fragmentShader: `precision highp sampler3D; ${COMMON} uniform sampler3D uNoise; uniform vec3 uHole,uTint; uniform float uNoon,uNight; varying vec3 v;
     ${HAZE}
     float deck(vec2 p, float t){ vec2 w = vec2(t*.006, t*.003); float a = texture(uNoise, vec3(p*.11+w, t*.004)).r, b = texture(uNoise, vec3(p*.31-w*2., .3+t*.006)).g, c = texture(uNoise, vec3(p*.83+w*3., .7)).g; return a*.55+b*.3+c*.15; }
     void main(){ vec3 d = normalize(v); float y = max(d.y, 0.); vec2 p = d.xz/(y+.16)*1.2;
@@ -17,9 +17,9 @@ export function sky(): Mesh<SphereGeometry, ShaderMaterial> {
       float r = length(p), a = uHole.x*2.6/(r*.6+.25); p = mat2(cos(a),-sin(a),sin(a),cos(a))*p*(1.+uHole.y*1.5/(r+.3));
       float n = deck(p, uTime), n2 = deck(p+uSun.xz*.22, uTime), lump = clamp((n-n2)*3.2+.5, 0., 1.);
       vec3 storm = mix(vec3(.035,.055,.075), vec3(.19,.25,.31), smoothstep(.34,.72,n)*(.45+.75*lump)); storm *= 1.-.45*smoothstep(.15,.9,y); storm += vec3(.10,.15,.19)*exp(-y*7.); storm += vec3(.7,.85,1.)*uFlash*(.12+.9*pow(n,3.)*smoothstep(.9,.2,length(d.xz-vec2(.1,-.6))));
-      float s = max(dot(d,uSun),0.); vec3 blue = mix(vec3(.98,.70,.46), vec3(.20,.47,.86), smoothstep(-.02,.42,pow(y,.7))); blue = mix(blue, vec3(.07,.25,.62), smoothstep(.35,1.,y)*.7); blue += uSunCol*(pow(s,8.)*.16+pow(s,90.)*.6+smoothstep(.9992,.9996,s)*9.);
-      float puffs = smoothstep(.56,.74,deck(d.xz/(y+.22)*1.6+9., uTime*.6)); blue = mix(blue, mix(vec3(.95,.72,.6), vec3(1.25,1.12,1.), lump)*(.75+.35*lump), puffs*smoothstep(.02,.2,y)*.85);
-      vec3 c = mix(storm, blue, uClear); c = mix(c, haze(d), exp(-max(d.y,0.)*mix(9.,16.,uClear))*mix(.9,.55,uClear)); if (d.y < 0.) c = mix(c, haze(d)*.5, smoothstep(0.,-.3,d.y)); gl_FragColor = vec4(c, 1.); }` });
+      float s = max(dot(d,uSun),0.); vec3 blue = mix(mix(vec3(.98,.70,.46), vec3(.66,.86,1.02), uNoon), mix(vec3(.20,.47,.86), vec3(.16,.50,1.02), uNoon), smoothstep(-.02,.42,pow(y,.7))); blue = mix(blue, mix(vec3(.07,.25,.62), vec3(.04,.27,.80), uNoon), smoothstep(.35,1.,y)*.7); blue += uSunCol*(pow(s,8.)*.16+pow(s,90.)*.6+smoothstep(.9992,.9996,s)*9.);
+      float puffs = smoothstep(.56,.74,deck(d.xz/(y+.22)*1.6+9., uTime*.6)); blue = mix(blue, mix(mix(vec3(.95,.72,.6), vec3(.78,.88,1.), uNoon), mix(vec3(1.25,1.12,1.), vec3(1.5,1.5,1.5), uNoon), lump)*(.75+.35*lump), puffs*smoothstep(.02,.2,y)*.85);
+      vec3 c = mix(storm, blue, uClear); c = mix(c, haze(d), exp(-max(d.y,0.)*mix(9.,16.,uClear))*mix(.9,.55,uClear)); c *= uTint; if (uNight > 0.) { vec2 g = vec2(atan(d.x,-d.z), asin(clamp(d.y,-1.,1.)))*58., id = floor(g); vec2 h = fract(sin(vec2(dot(id,vec2(127.1,311.7)),dot(id,vec2(269.5,183.3))))*43758.5); float st = smoothstep(.05+.13*h.y*h.y*h.y*h.y,.0,length(g-id-.2-.6*h))*step(.6,h.x)*(.25+2.6*h.y*h.y*h.y*h.y)*(.75+.25*sin(uTime*3.+h.x*40.)); c += vec3(.8,.9,1.2)*st*uNight*smoothstep(.0,.25,d.y)*(1.-puffs*.9); } if (d.y < 0.) c = mix(c, haze(d)*.5, smoothstep(0.,-.3,d.y)); gl_FragColor = vec4(c, 1.); }` });
   const mesh = new Mesh(new SphereGeometry(1, 48, 24), m); mesh.frustumCulled = false; mesh.renderOrder = -10; return mesh;
 }
 

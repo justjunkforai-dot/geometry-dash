@@ -26,5 +26,11 @@ export class Kit {
   tube(m: Material, x: number, y: number, z: number, r: number, h: number, o: Turn & { top?: number; n?: number } = {}) { return this.add(tubeGeo(o.top ?? r, r, h, o.n), m, x, y + h / 2, z, o); }
   ball(m: Material, x: number, y: number, z: number, rx: number, ry = rx, rz = rx, n = 12) { return this.add(ballGeo(n), m, x, y, z, { s: [rx, ry, rz] }); }
   loft(m: Material, rings: Ring[], x = 0, y = 0, z = 0, o: Turn & { seg?: number; open?: boolean } = {}) { return this.add(loft(rings, o), m, x, y, z, o); }
-  done(): Group { const g = new Group(); for (const [m, list] of this.parts) { const b = mergeGeometries(list, false)!; b.computeBoundingSphere(); const mesh = new Mesh(b, m); mesh.castShadow = !(m as { emissiveIntensity?: number }).emissiveIntensity || !m.userData.lamp; mesh.receiveShadow = true; g.add(mesh); } return g; }
+  /** With `cell`, in metres, the mesh is cut into blocks. What is behind the camera or outside a shadow is then skipped as a whole. */
+  done(cell = 0): Group {
+    const g = new Group(), c = new Vector3(); for (const [m, list] of this.parts) {
+      const blocks = new Map<string, BufferGeometry[]>(); for (const b of list) { let key = ''; if (cell) { b.computeBoundingBox(); b.boundingBox!.getCenter(c); key = `${Math.floor(c.x / cell)},${Math.floor(c.z / cell)}`; } const l = blocks.get(key); if (l) l.push(b); else blocks.set(key, [b]); }
+      for (const l of blocks.values()) { const b = mergeGeometries(l, false)!; b.computeBoundingSphere(); const mesh = new Mesh(b, m); mesh.castShadow = !(m as { emissiveIntensity?: number }).emissiveIntensity || !m.userData.lamp; mesh.receiveShadow = true; g.add(mesh); }
+    } return g;
+  }
 }

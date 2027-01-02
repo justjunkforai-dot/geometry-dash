@@ -1,4 +1,4 @@
-import { CanvasTexture, Color, DoubleSide, Group, Mesh, MeshPhysicalMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, Vector3 } from 'three';
+import { CanvasTexture, Color, DoubleSide, Group, Mesh, MeshPhysicalMaterial, type Object3D, PlaneGeometry, Quaternion, SRGBColorSpace, Vector3 } from 'three';
 import { G } from './air.ts';
 import { CloudBeing } from './cloud.ts';
 import { type FaceState } from './face.ts';
@@ -17,7 +17,7 @@ export const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
 /** A pose with a person attached: where, which way, what they do and how they look while doing it. */
 export interface Stand { x: number; z: number; y?: number; yaw: number; act?: string; t?: number; d?: number; seed?: number; wind?: number; face?: Partial<FaceState>; talk?: number; /** Changes the pose before it is taken. */ tune?: (p: Pose) => void }
 /** What the weather does at a moment. */
-export interface Sky { clear: number; /** Rain everywhere, 0 to 1. */ rain?: number; /** Metres the rain has fallen so far, and how fast it falls now. */ fall?: number; speed?: number; flash?: number; lamps?: number; wet?: number }
+export interface Sky { clear: number; /** Rain everywhere, 0 to 1. */ rain?: number; /** Metres the rain has fallen so far, and how fast it falls now. */ fall?: number; speed?: number; flash?: number; lamps?: number; wet?: number; /** Light of another kind than the storm and the evening after it. */ mood?: Mood }
 
 /** The town of Lull with everybody in it. A film puts them where it needs them, for every single moment anew. */
 export class Lull {
@@ -29,8 +29,10 @@ export class Lull {
     Object.assign(this.tiny.u, {}); this.tiny.set({ uBig: 0, uShape: 1, uPupil: 1, uBrow: -0.5, uGlow: 1, uInner: 0, uVeil: 0, uRough: 0.4, uFreq: 0.5, uRim: 0.9, uSoft: 0.1 }); this.drip.u.uOnly.value = 1;
     const { content, flat } = world; content.add(this.town.root, this.sea.mesh, this.wave.mesh, this.rain.mesh, this.drip.mesh, this.splash.mesh, this.patter.mesh, this.lights.root, this.hero.root, this.nell.root, this.tag, ...this.folks.map((f) => f.root), this.storm.mesh, this.tiny.mesh, this.um.root, this.ring.mesh, this.space.mesh, ...this.bolts, ...this.fish); flat.push(this.town.ground, this.sea.mesh, this.wave.mesh);
   }
+  /** Things that only some films bring along. `clear` puts them away. */ readonly extra: Object3D[] = [];
   /** Everything back to an empty town. */
   clear() {
+    for (const o of this.extra) o.visible = false;
     for (const o of [this.wave.mesh, this.rain.mesh, this.drip.mesh, this.splash.mesh, this.patter.mesh, this.hero.root, this.nell.root, this.tag, this.storm.mesh, this.tiny.mesh, this.um.root, this.ring.mesh, this.space.mesh, ...this.bolts, ...this.fish, ...this.folks.map((f) => f.root)]) o.visible = false;
     for (const o of [this.town.root, this.sea.mesh, this.lights.root, this.world.sky]) o.visible = true; this.world.mirror = true; G.uTrailR.value = 0;
     this.rain.u.uSuck.value = this.wave.u.uSuck.value = 0; this.wave.u.uRise.value = 1; this.storm.set({ uPull: 0, uSpin: 0, uBrow: 0.9, uMouth: 0, uOpen: 1, uInner: 0.5, uGlow: 3.4, uShape: 0, uPupil: 0, uVeil: 0.35, uDense: 1, uRim: 2.6, uBig: 1, uRough: 1, uFreq: 0.3, uSoft: 0.16 }); this.storm.mesh.rotation.set(0, 0, 0); (this.storm.u.uHandL.value as Vector3).set(-2.9, -3.2, 0.9); (this.storm.u.uHandR.value as Vector3).set(2.9, -3.2, 0.9); this.tiny.set({ uBrow: -0.5, uMouth: 0.1, uOpen: 1, uWell: 0 }); (this.tiny.u.uLook.value as Vector3).set(0, 0, 0); this.tiny.mesh.rotation.set(0, 0, 0); this.tiny.mesh.scale.setScalar(0.17); this.um.inside.uniforms.uSwirl.value = 0; this.um.inside.uniforms.uPower.value = 1; this.um.open(0); this.um.root.scale.setScalar(1); this.nell.free('L'); this.nell.free('R'); this.hero.free('L'); this.hero.free('R'); this.hero.drip!.lower(0); this.hero.drip!.wake(0); this.hero.drip!.wind.set(0.35, 0, -0.9); this.hero.drip!.spread = 0;
@@ -40,7 +42,7 @@ export class Lull {
   }
   /** Weather, light and everything that moves by itself. `at` is what the picture is about. */
   air(t: number, sky: Sky, at: Vector3, eye: Vector3): Mood {
-    const m = { ...blend(STORM, AFTER, sky.clear) }; if (sky.lamps !== undefined) m.lamps = sky.lamps; if (sky.wet !== undefined) m.wet = sky.wet; const windy = 1 - sky.clear; G.uRain.value = sky.rain ?? 0;
+    const m = { ...(sky.mood ?? blend(STORM, AFTER, sky.clear)) }; if (sky.lamps !== undefined) m.lamps = sky.lamps; if (sky.wet !== undefined) m.wet = sky.wet; const windy = 1 - sky.clear; G.uRain.value = sky.rain ?? 0;
     this.town.move(t, 0.15 + 0.5 * windy, windy); this.town.glow(m.lamps); this.sea.u.uRough.value = 0.25 + 0.75 * windy; this.sea.u.uFoam.value = 0.35 + 0.65 * windy; const r = this.rain, on = (sky.rain ?? 0) > 0.001; r.mesh.visible = on; this.splash.mesh.visible = on && (sky.speed ?? 9) > 4; r.u.uAmount.value = sky.rain ?? 0; r.u.uFall.value = sky.fall ?? t * 9; r.u.uSpeed.value = sky.speed ?? 9; r.u.uAt.value.copy(at).lerp(eye, 0.5); this.splash.u.uClock.value = t; this.splash.u.uAt.value.copy(at); this.splash.u.uAmount.value = sky.rain ?? 0;
     this.lights.place(this.town.lamps, at, m.lamps); r.u.uLampK.value = m.lamps; const near = this.town.lamps.slice().sort((a, b) => a.distanceToSquared(at) - b.distanceToSquared(at)); for (let i = 0; i < 3; i++) { r.u.uLamp.value[i].copy(near[i]); this.drip.u.uLamp.value[i].copy(near[i]); } this.drip.u.uLampK.value = m.lamps; return m;
   }

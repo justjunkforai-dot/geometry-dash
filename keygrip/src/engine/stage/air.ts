@@ -7,6 +7,7 @@ export const G = {
   uSun: { value: new Vector3(0, 1, 0) }, uSunCol: { value: new Color(1, 1, 1) }, uFogCol: { value: new Color(0.1, 0.14, 0.18) }, /** How thick, how low it lies, how much it glows around the sun. */ uFog: { value: new Vector3(0.02, 0.05, 0.5) },
   uWet: { value: 1 }, uRain: { value: 1 }, uAmb: { value: 0.5 }, uFlash: { value: 0 }, uMirror: { value: null as Texture | null }, uMirrorOn: { value: 0 }, uClear: { value: 0 },
   uNoise: { value: null as Data3DTexture | null }, /** A wet track on a dry street: from x, z to x, z. */ uTrail: { value: new Vector4(0, 0, 0, 0) }, uTrailR: { value: 0 },
+  /** 1 is the middle of a bright day, 0 the evening. */ uNoon: { value: 0 }, /** Stars, and how dark it is. */ uNight: { value: 0 }, /** Colours the whole sky. */ uTint: { value: new Color(1, 1, 1) },
 };
 const USE = 'uniform float uTime,uSeed,uWet,uRain,uAmb,uFlash,uMirrorOn,uClear; uniform vec3 uSun,uSunCol,uFogCol,uFog; uniform vec2 uRes; uniform vec4 uTrail; uniform float uTrailR; uniform sampler2D uMirror;\n';
 export const HAZE = `vec3 haze(vec3 rd){ float s = max(dot(rd, uSun), 0.); return uFogCol*(1.+uFlash*1.6) + uSunCol*uFog.z*(pow(s, 6.)*.35 + pow(s, 40.)*.5); }

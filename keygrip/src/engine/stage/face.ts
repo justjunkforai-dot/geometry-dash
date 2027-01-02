@@ -20,10 +20,10 @@ export interface FaceKind { iris: string; line: string; brows: string; lash: num
 
 const N = 1024;
 export class Face {
-  readonly canvas = document.createElement('canvas'); private g: CanvasRenderingContext2D; private key = ''; private kind: FaceKind; private glow: { c: HTMLCanvasElement; g: CanvasRenderingContext2D; t: CanvasTexture } | null = null;
+  readonly canvas = document.createElement('canvas'); private g: CanvasRenderingContext2D; private key = ''; private kind: FaceKind; private fine: boolean; private glow: { c: HTMLCanvasElement; g: CanvasRenderingContext2D; t: CanvasTexture } | null = null;
   readonly texture: CanvasTexture; readonly mesh: Mesh;
-  constructor(kind: FaceKind, head: { w: number; h: number; d: number; n: number }) {
-    this.kind = kind;     this.canvas.width = this.canvas.height = N; this.g = this.canvas.getContext('2d')!; this.texture = new CanvasTexture(this.canvas); this.texture.colorSpace = SRGBColorSpace; this.texture.anisotropy = 8; this.texture.minFilter = LinearMipmapLinearFilter;
+  constructor(kind: FaceKind, head: { w: number; h: number; d: number; n: number }, px = N) {
+    this.kind = kind; this.fine = px > N; this.canvas.width = this.canvas.height = px; this.g = this.canvas.getContext('2d')!; this.g.scale(px / N, px / N); this.texture = new CanvasTexture(this.canvas); this.texture.colorSpace = SRGBColorSpace; this.texture.anisotropy = 8; this.texture.minFilter = LinearMipmapLinearFilter;
     if (kind.cosmic) { const c = document.createElement('canvas'); c.width = c.height = N; const t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace; this.glow = { c, g: c.getContext('2d')!, t }; }
     this.mesh = new Mesh(patch(head.w, head.h, head.d, head.n), new MeshPhysicalMaterial({ map: this.texture, transparent: true, roughness: 0.42, clearcoat: 0.3, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false, ...(kind.shine ? { emissiveMap: this.texture, emissive: 0xffffff, emissiveIntensity: 2.4 } : this.glow ? { emissiveMap: this.glow.t, emissive: 0xffffff, emissiveIntensity: 2.6 } : null) })); this.mesh.receiveShadow = true;
   }
@@ -45,7 +45,7 @@ export class Face {
       const white = g.createLinearGradient(0, -h, 0, h); white.addColorStop(0, '#c9cfdd'); white.addColorStop(0.45, '#fbfbff'); g.fillStyle = white; g.fillRect(-150, -150, 300, 300);
       const ix = f.gx * 36, iy = f.gy * 32 + 6, r = 66, iris = g.createRadialGradient(ix, iy + 22, 6, ix, iy, r); iris.addColorStop(0, tint(kind.iris, 0.5)); iris.addColorStop(0.62, kind.iris); iris.addColorStop(1, tint(kind.iris, -0.45)); g.fillStyle = iris; g.beginPath(); g.arc(ix, iy, r, 0, 7); g.fill();
       g.strokeStyle = 'rgba(255,255,255,.16)'; g.lineWidth = 3; for (let i = 0; i < 26; i++) { const a = (i / 26) * 6.283; g.beginPath(); g.moveTo(ix + Math.cos(a) * 34, iy + Math.sin(a) * 34); g.lineTo(ix + Math.cos(a) * 58, iy + Math.sin(a) * 58); g.stroke(); }
-      g.fillStyle = '#0c0d14'; g.beginPath(); g.arc(ix, iy, 31 * f.pupil, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.ellipse(ix + 22, iy - 24, 15, 18, 0.4, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.arc(ix - 22, iy + 26, 8, 0, 7); g.fill(); }
+      if (this.fine) this.fibres(g, ix, iy, r, side, f.pupil); g.fillStyle = '#0c0d14'; g.beginPath(); g.arc(ix, iy, 31 * f.pupil, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.ellipse(ix + 22, iy - 24, 15, 18, 0.4, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.arc(ix - 22, iy + 26, 8, 0, 7); g.fill(); }
       const shade = g.createLinearGradient(0, top * 1.2, 0, top * 1.2 + 60); shade.addColorStop(0, 'rgba(20,18,40,.5)'); shade.addColorStop(1, 'rgba(20,18,40,0)'); g.fillStyle = shade; g.fillRect(-150, top * 1.3, 300, 80); g.restore();
       g.strokeStyle = kind.line; g.lineWidth = 15; g.beginPath(); g.moveTo(-w - 8, 26 - (side < 0 ? 8 : 0)); g.bezierCurveTo(-w, top * 1.05 - 6, -w * 0.2, top * 1.28, w * 0.25 * side, top * 1.24); g.bezierCurveTo(w * 0.72, top * 1.1, w + 4, top * 0.5, w + 8, 26 - (side > 0 ? 8 : 0)); g.stroke();
       g.globalAlpha = 0.35; g.lineWidth = 5; g.beginPath(); g.moveTo(-w * 0.7, low * 0.8 - smile); g.quadraticCurveTo(0, low * 1.02 - smile, w * 0.7, low * 0.8 - smile); g.stroke(); g.globalAlpha = 1;
@@ -58,6 +58,14 @@ export class Face {
     g.save(); g.translate(0, -138 - f.raise * 46 - Math.max(0, o - 0.7) * 30); g.rotate(-side * -f.brow * 0.42); g.fillStyle = kind.brows; g.beginPath(); g.moveTo(-side * 88, 12); g.quadraticCurveTo(-side * 20, -26, side * 96, 8); g.quadraticCurveTo(side * 10, 4, -side * 82, 36); g.closePath(); g.fill(); g.restore();
     if (f.tears > 0) { const t = f.tears; g.fillStyle = 'rgba(150,208,255,.85)'; g.beginPath(); g.ellipse(side * 20, 78, 52, 15, 0, 0, 7); g.fill(); for (const k of [0, 0.5]) { const p = (t * 1.7 + k + (side > 0 ? 0.25 : 0)) % 1, y = 90 + p * 300; g.beginPath(); g.moveTo(side * 34, y - 34); g.bezierCurveTo(side * 34 + 22, y, side * 34 + 18, y + 24, side * 34, y + 24); g.bezierCurveTo(side * 34 - 18, y + 24, side * 34 - 22, y, side * 34, y - 34); g.fill(); } }
     g.restore();
+  }
+  /** Everything an iris has when one is close enough to see it: threads towards the pupil, a collar, flecks, a dark rim. */
+  private fibres(g: CanvasRenderingContext2D, x: number, y: number, r: number, side: number, pupil: number) {
+    const R = (n: number) => { const s = Math.sin(n * 78.2 + side * 9.7) * 43758.5; return s - Math.floor(s); }, p = 31 * pupil; g.save(); g.beginPath(); g.arc(x, y, r, 0, 7); g.clip(); g.lineCap = 'round';
+    for (let i = 0; i < 420; i++) { const a = (i / 420) * 6.283 + R(i) * 0.02, b = a + (R(i + 9) - 0.5) * 0.11, r0 = p * (0.98 + 0.2 * R(i + 3)), r1 = r * (0.62 + 0.38 * R(i + 5)), lit = R(i + 11); g.strokeStyle = lit > 0.55 ? tint(this.kind.iris, 0.35 + 0.5 * R(i + 2)) : tint(this.kind.iris, -0.35 - 0.4 * R(i + 4)); g.globalAlpha = 0.2 + 0.45 * R(i + 6); g.lineWidth = 0.35 + 1.1 * R(i + 8) ** 2; g.beginPath(); g.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0); g.quadraticCurveTo(x + Math.cos(a + 0.03) * (r0 + r1) * 0.5, y + Math.sin(a + 0.03) * (r0 + r1) * 0.5, x + Math.cos(b) * r1, y + Math.sin(b) * r1); g.stroke(); }
+    g.globalAlpha = 0.75; for (let i = 0; i < 110; i++) { const a = (i / 110) * 6.283, k = p + 4.5 + 3.2 * Math.sin(a * 9 + side) * R(i) + 2.4 * R(i + 20); g.fillStyle = i % 3 ? '#e0a860' : '#8c5a2c'; g.beginPath(); g.ellipse(x + Math.cos(a) * k, y + Math.sin(a) * k, 2.6 * R(i + 1) + 0.9, 0.8, a, 0, 7); g.fill(); }
+    g.globalAlpha = 0.5; for (let i = 0; i < 16; i++) { const a = R(i + 60) * 6.283, k = r * (0.62 + 0.28 * R(i + 70)); g.fillStyle = '#7a4a22'; g.beginPath(); g.arc(x + Math.cos(a) * k, y + Math.sin(a) * k, 0.8 + 1.5 * R(i + 80), 0, 7); g.fill(); } g.restore();
+    const rim = g.createRadialGradient(x, y, r * 0.8, x, y, r * 1.01); rim.addColorStop(0, 'rgba(6,16,20,0)'); rim.addColorStop(1, 'rgba(6,16,20,.85)'); g.fillStyle = rim; g.beginPath(); g.arc(x, y, r * 1.01, 0, 7); g.fill();
   }
   /** What is behind his eyes: an iris like a galaxy, with one star in the middle. */
   private sky(g: CanvasRenderingContext2D, side: number, f: FaceState, k: number) {
