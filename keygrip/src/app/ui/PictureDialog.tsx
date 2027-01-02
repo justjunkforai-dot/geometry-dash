@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Asset, StockPicture } from '../../engine/types.ts';
 import { ASPECTS } from '../../engine/types.ts';
-import { filmAspect } from '../play/frame.ts';
+import { shotAspect } from '../play/frame.ts';
 import { useFilm, useShot } from '../state/film.ts';
 import { useLibrary } from '../state/library.ts';
 import { SAMPLES } from '../state/samples.ts';
@@ -25,7 +25,7 @@ export function PictureDialog() {
     <DialogBox title="Picture" wide onClose={close}>
       {shot.line && <p className="picture-line">{shot.line.replace(/\*/g, '')}</p>}
       {tabs.length > 1 && <div className="tabs" role="tablist">{tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>}
-      {tab === 'image' || tab === 'video' ? <Find key={tab} kind={tab} shape={shapeWord(filmAspect(film))} first={shot.brief?.search || keywords(shot.line ?? '')} onUse={(a) => use(`asset:${a.id}`)} />
+      {tab === 'image' || tab === 'video' ? <Find key={tab} kind={tab} shape={shapeWord(shotAspect(film))} first={shot.brief?.search || keywords(shot.line ?? '')} onUse={(a) => use(`asset:${a.id}`)} />
         : tab === 'make' ? <Make paid={!status?.local?.painter} first={shot.brief?.picture || shot.line || ''} onUse={(a) => use(`asset:${a.id}`)} />
         : <><div className="wall">{[...assets.map((a) => [`asset:${a.id}`, a.name]), ...SAMPLES.map((s) => [`sample:${s.id}`, s.label])].map(([source, name]) => <button key={source} type="button" aria-pressed={shot.source === source} onClick={() => use(source)}><SourceThumb source={source} /><span>{name}</span></button>)}</div><div><FileButton kind="plain" onFiles={(f) => void takeFiles(f, 'library').then((a) => { if (a[0]) use(`asset:${a[0].id}`); })}>Add a photo or video</FileButton></div></>}
     </DialogBox>
@@ -49,7 +49,7 @@ function Find({ first, kind, shape, onUse }: { first: string; kind: Kind; shape:
 
 function Make({ first, paid, onUse }: { first: string; paid: boolean; onUse: (a: Asset) => void }) {
   const [prompt, setPrompt] = useState(first.replace(/\*/g, '')), [busy, setBusy] = useState<AbortController | null>(null), film = useFilm((s) => s.film);
-  const go = async () => { const c = new AbortController(); setBusy(c); try { onUse(await paint(prompt, film.shape === 'source' ? nearest(filmAspect(film)) : film.shape, c.signal)); } catch (e) { problem(e); setBusy(null); } };
+  const go = async () => { const c = new AbortController(); setBusy(c); try { onUse(await paint(prompt, film.shape === 'source' || film.split ? nearest(shotAspect(film)) : film.shape, c.signal)); } catch (e) { problem(e); setBusy(null); } };
   useEffect(() => () => busy?.abort(), [busy]);
   return <div className="form"><label className="field"><span>What is in the picture?</span><textarea rows={4} value={prompt} maxLength={2000} onChange={(e) => setPrompt(e.target.value)} /></label><div className="row"><Button kind="primary" disabled={!prompt.trim() || !!busy} onClick={() => void go()}>{busy ? 'Making it' : 'Make the picture'}</Button>{busy && <Button kind="quiet" onClick={() => setBusy(null)}>Stop waiting</Button>}</div><p className="fine">{paid ? 'Made by the image model chosen under Generate. fal charges for each one.' : 'Made on this computer, for free.'}</p></div>;
 }

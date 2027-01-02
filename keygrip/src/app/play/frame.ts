@@ -9,6 +9,8 @@ import { assetOf } from '../state/library.ts';
 import { BackTitles, drawFront } from './titles.ts';
 import { drawCaptions } from './captions.ts';
 import { drawOverlay, zoomAt } from './hits.ts';
+import { sharedAspect, splitAreas } from '../../engine/split.ts';
+import { drawSplit } from './split.ts';
 
 /** One WebGL context serves the stage, every tile and the export. Pictures are copied out of it into plain canvases. */
 export const glCanvas = document.createElement('canvas');
@@ -49,6 +51,9 @@ export function filmAspect(film: Film): number {
   return size && size.height ? clamp(size.width / size.height, 0.4, 2.4) : 3 / 2;
 }
 
+/** The shape the shots are filmed in, which is only a part of the frame when the film is split. */
+export const shotAspect = (film: Film) => sharedAspect(film.split, filmAspect(film));
+
 export type Picture = { source: TexImageSource; width: number; height: number };
 /** Supplies the frame of a video clip for a moment of the shot, or null while it is still loading. */
 export type ClipFrames = (shot: Shot, t: number) => Picture | null;
@@ -71,6 +76,19 @@ export interface FilmFrame {
 
 /** Renders one moment of the film into `target`. Returns false when a picture is not ready yet. */
 export function drawFilm(target: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, o: FilmFrame, tw = o.width, th = o.height): boolean {
+  const film = o.captions, parts = film?.split && splitAreas(film.split, tw / th);
+  if (!parts || !parts.other) { if (!drawShots(target, o, tw, th)) return false; }
+  else {
+    const { film: a, other } = parts, x = Math.round(a.x * tw), y = Math.round(a.y * th), w = Math.round((a.x + a.w) * tw) - x, h = Math.round((a.y + a.h) * th) - y, k = o.width / tw;
+    target.save(); target.beginPath(); target.rect(x, y, w, h); target.clip(); target.translate(x, y);
+    const ok = drawShots(target, { ...o, width: Math.max(2, Math.round(w * k)), height: Math.max(2, Math.round(h * k)) }, w, h); target.restore();
+    if (!ok || !drawSplit(target, film, other, o.time, tw, th, Math.min(1, k), o.clip)) return false;
+  }
+  if (film) { drawCaptions(target, film, o.lay, o.time, tw, th); drawOverlay(target, film, o.lay, o.time, tw, th); }
+  return true;
+}
+/** The shots themselves with their titles, filling whatever part of the frame they were given. */
+function drawShots(target: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, o: FilmFrame, tw: number, th: number): boolean {
   const m = o.only ? { a: o.only, ta: clamp((o.time - o.only.start) / o.only.shot.duration), b: undefined, tb: 0, k: 0 } : momentAt(o.lay, o.time);
   if (!m) return false;
   const a = request(m.a, m.ta, o, 0);
@@ -95,7 +113,6 @@ export function drawFilm(target: CanvasRenderingContext2D | OffscreenCanvasRende
   };
   front(m.a, m.ta, m.b ? 1 - m.k! : 1);
   if (m.b) front(m.b, m.tb!, m.k!);
-  if (o.captions) { drawCaptions(target, o.captions, o.lay, o.time, tw, th); drawOverlay(target, o.captions, o.lay, o.time, tw, th); }
   return true;
 }
 

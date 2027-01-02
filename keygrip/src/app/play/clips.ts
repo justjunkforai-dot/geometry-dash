@@ -11,21 +11,22 @@ export const clipTime = (shot: Shot, t: number) => shot.clip!.start + speedAt(sh
 /* ---- Live: the browser's own player, steered along. ---- */
 
 const players = new Map<string, { video: HTMLVideoElement; used: number }>();
-function playerFor(source: string): HTMLVideoElement | null {
-  const hit = players.get(source);
+/** `apart` gives the second picture of a split film a player of its own, as the same clip may also be a shot. */
+function playerFor(source: string, apart = false): HTMLVideoElement | null {
+  const key = apart ? `${source}#apart` : source, hit = players.get(key);
   if (hit) { hit.used = performance.now(); return hit.video; }
   const asset = assetOf(source);
   if (!asset) return null;
   const video = document.createElement('video');
   video.muted = true; video.playsInline = true; video.preload = 'auto'; video.crossOrigin = 'anonymous';
   void assetUrl(asset).then((u) => { video.src = u; }, () => {});
-  players.set(source, { video, used: performance.now() });
+  players.set(key, { video, used: performance.now() });
   if (players.size > 6) { const [old] = [...players].sort((a, b) => a[1].used - b[1].used)[0]; players.get(old)!.video.removeAttribute('src'); players.delete(old); }
   return video;
 }
 export function liveClips(playing: () => boolean): ClipFrames {
   return (shot, t) => {
-    const v = playerFor(shot.source);
+    const v = playerFor(shot.source, shot.id === 'split');
     if (!v || v.readyState < 2) return null;
     const want = clipTime(shot, t), off = want - v.currentTime;
     if (playing()) {

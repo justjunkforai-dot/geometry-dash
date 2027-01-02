@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>loops</title><body style="margin:0;background:#777"><script type="module">
+import { drawLoop, LOOPS } from '../src/engine/loops/index.ts';
+const q = new URLSearchParams(location.search), times = (q.get('t') ?? '1,9,23').split(','), w = +(q.get('w') ?? 360), h = +(q.get('h') ?? 300), accents = ['#ffd400', '#38c6ff', '#3ddc6b', '#ff7a33', '#f3f3f2'];
+for (const [i, l] of LOOPS.entries()) { if (q.get('only') && !q.get('only').includes(l.id)) continue; const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:6px;margin-bottom:6px'; for (const t of times) { const c = document.createElement('canvas'); c.width = w; c.height = h; const t0 = performance.now(); drawLoop(c.getContext('2d'), l.id, +t, w, h, accents[i]); console.log(l.id, t, (performance.now() - t0).toFixed(0)); row.append(c); } document.body.append(row); }
+document.title = 'ready';
+</script>

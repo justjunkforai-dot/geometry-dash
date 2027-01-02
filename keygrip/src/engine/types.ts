@@ -39,6 +39,8 @@ export interface Title {
   behind: boolean;
   /** Placed by the app once the picture is known. Gone as soon as that has happened. */
   auto?: boolean;
+  /** The height and size it was given automatically. As long as they are unchanged, it may be placed again. */
+  placed?: [number, number];
 }
 
 export interface Shot {
@@ -117,7 +119,19 @@ export interface Film {
   /** What the edit itself does on top of the shots. */
   edit?: Edit;
   overlay?: Overlay;
+  split?: Split;
   updatedAt: number;
+}
+/** A second moving picture beside the film. */
+export interface Split {
+  /** `loop:<id>` for one that is drawn here, `asset:<id>` for a video from the library. */
+  with: string;
+  /** How much of the frame belongs to the shots. */
+  share: number;
+  /** Where the second picture is: below or to the right, or before it. */
+  side: 'after' | 'before';
+  /** Seconds into the second picture at which the film starts. */
+  from: number;
 }
 /** Energy added by the cut. Both run from 0 to 1. */
 export interface Edit {
@@ -340,5 +354,7 @@ export interface Kit {
   /** Big words behind or over the subject, when the writer gives them. */
   cards: boolean;
   overlay: Overlay;
+  /** What runs in the other half of the frame: `loop:<id>`, `loop:any`, `asset:<id>`, or nothing. */
+  split: string | null;
 }
 export interface Channel { id: string; name: string; /** Subject, audience and tone, in the owner's words. */ about: string; kit: Kit; ideas: Idea[]; createdAt: number }

@@ -6,7 +6,7 @@ import { currentShot, settleFocus, useFilm } from '../state/film.ts';
 import { ensure, keepInMemory, peek, useScenes } from '../state/scenes.ts';
 import { prefs } from '../state/db.ts';
 import { problem, useUi, ui } from '../state/ui.ts';
-import { drawFilm, filmAspect, QUALITY } from './frame.ts';
+import { drawFilm, filmAspect, QUALITY, shotAspect } from './frame.ts';
 import { clipsSettling, liveClips, restClips } from './clips.ts';
 import { joinLate, LEAD, silence, startSound, wake } from './sound.ts';
 import { stepTiles } from './tiles.ts';
@@ -155,7 +155,7 @@ function load() {
 
 export function startPlayer() {
   keepInMemory(() => new Set(nearby()));
-  const aim = () => settleFocus(peek, filmAspect);
+  const aim = () => settleFocus(peek, shotAspect);
   useFilm.subscribe((s, old) => {
     if (s.film !== old.film) {
       aim();

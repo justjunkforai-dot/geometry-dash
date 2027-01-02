@@ -10,6 +10,7 @@ import { canSearch } from '../state/stock.ts';
 import { problem } from '../state/ui.ts';
 import { Button, Choice, Toggle } from './controls.tsx';
 import { EnergyFields } from './Formats.tsx';
+import { LOOPS } from '../../engine/loops/list.ts';
 import { hearVoice, useRemoteVoices } from './Script.tsx';
 
 const LENGTHS = [20, 30, 45, 60, 90].map((value) => ({ value, label: value < 60 ? `${value} s` : value === 60 ? '1 min' : '1½ min' }));
@@ -23,7 +24,7 @@ export function sourceOf(kit: Kit): Kit['pictures'] { const { status } = useLibr
 
 /** Everything that stays the same from one video of a channel to the next. */
 export function KitFields({ kit, onChange, length = true, more = true }: { kit: Kit; onChange: (k: Kit) => void; length?: boolean; /** Shows the finer settings of the edit as well. */ more?: boolean }) {
-  const others = useRemoteVoices(), { status } = useLibrary(), set = (p: Partial<Kit>) => onChange({ ...kit, ...p }), [busy, setBusy] = useState(false), painter = status?.local?.painter;
+  const others = useRemoteVoices(), { status, assets } = useLibrary(), set = (p: Partial<Kit>) => onChange({ ...kit, ...p }), [busy, setBusy] = useState(false), painter = status?.local?.painter, clips = assets.filter((a) => a.kind === 'video' && a.duration);
   return (
     <div className="kit">
       {length && <Choice label="Length" value={kit.seconds} options={LENGTHS} onChange={(seconds) => set({ seconds })} />}
@@ -37,6 +38,7 @@ export function KitFields({ kit, onChange, length = true, more = true }: { kit: 
         <Picker label="Music" value={kit.music ?? ''} onChange={(v) => set({ music: v || null })}><option value="auto">Whatever fits</option>{SCORES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}<option value="">None</option></Picker>
         <Picker label="Look" value={kit.look} onChange={(look) => set({ look })}><option value="auto">Whatever fits</option>{LOOKS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</Picker>
         <Picker label="Cuts" value={kit.cuts} onChange={(v) => set({ cuts: v as Kit['cuts'] })}><option value="hard">Hard cuts</option><option value="soft">Dissolves</option><option value="mixed">A mix, with some flair</option></Picker>
+        <Picker label="Split screen" value={kit.split ?? ''} onChange={(v) => set({ split: v || null })}><option value="">None</option><optgroup label="Loops"><option value="loop:any">A different one each time</option>{LOOPS.map((l) => <option key={l.id} value={`loop:${l.id}`}>{l.label}</option>)}</optgroup>{clips.length > 0 && <optgroup label="Your videos">{clips.map((a) => <option key={a.id} value={`asset:${a.id}`}>{a.name}</option>)}</optgroup>}</Picker>
       </div>
       {more && <><Toggle label="Big words in the scene" hint="Numbers, times and places, standing behind the subject" checked={kit.cards} onChange={(cards) => set({ cards })} /><EnergyFields edit={kit.edit} onEdit={(p) => set({ edit: { ...kit.edit, ...p } })} overlay={kit.overlay} onOverlay={(p) => set({ overlay: { ...kit.overlay, ...p } })} /></>}
     </div>

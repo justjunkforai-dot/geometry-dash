@@ -7,7 +7,7 @@ import { ensure, peek } from '../state/scenes.ts';
 import { db } from '../state/db.ts';
 import { problem } from '../state/ui.ts';
 import { clipSound, keepsItsSound } from './clips.ts';
-import { filmAspect, rigFor, trackFor } from './frame.ts';
+import { rigFor, shotAspect, trackFor } from './frame.ts';
 import { hitsBuffer } from './hits.ts';
 import { takeOf, timingFor, voiceOf, type Take } from './voice.ts';
 
@@ -77,7 +77,7 @@ export function joinLate() { if (!late.length) return; const ready = late.filter
 export async function startSound(film: Film, time: number, only?: Placed) {
   silence();
   if (!ctx || !out || ctx.state !== 'running') return;
-  const mine = take, c = ctx, began = c.currentTime, { placed, total } = layout(film), shape = filmAspect(film);
+  const mine = take, c = ctx, began = c.currentTime, { placed, total } = layout(film), shape = shotAspect(film);
   const items = only ? [only] : placed, { spoken, spans } = lines(film), says = only ? spoken.filter((x) => x.placed.shot.id === only.shot.id) : spoken, heard = only ? says.map((x): Span => [x.at, x.at + x.take.duration]) : spans;
   // Everything but the voice runs through a gain that steps back while someone speaks.
   const aside = (low: number) => { const g = c.createGain(); g.connect(out!); automate(g.gain, duckPoints(heard, low), time, began + LEAD); return g; };
@@ -116,7 +116,7 @@ function playBuffer(c: AudioContext, buffer: AudioBuffer, when: number, offset: 
 
 export async function mixFilm(film: Film): Promise<AudioBuffer | null> {
   const { placed, total } = layout(film), first = film.shots[0]; if (film.shape === 'source' && first && !first.clip) await ensure(first.source);
-  const shape = filmAspect(film), items: { spec: SoundSpec; at: number }[] = [];
+  const shape = shotAspect(film), items: { spec: SoundSpec; at: number }[] = [];
   for (const p of placed) { if (!p.shot.clip) await ensure(p.shot.source); const s = spec(p.shot, shape); if (s) items.push({ spec: s, at: p.start }); }
   const bed: Bed | undefined = film.music && film.music.volume > 0 ? { buffer: await musicBuffer(film.music.file, total), volume: film.music.volume * 0.8, offset: film.music.offset, fadeOut: fadeOf(film.music), duck: DUCK } : undefined;
   const clips = placed.filter((p) => keepsItsSound(p.shot)), { spoken, spans } = lines(film);

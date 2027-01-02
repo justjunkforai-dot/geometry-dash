@@ -9,6 +9,7 @@ import { ui, useUi } from '../state/ui.ts';
 import { layout } from '../../engine/film.ts';
 import { CAPTIONS } from '../../engine/captions.ts';
 import { setCaptions } from '../state/script.ts';
+import { splitAreas, type Area } from '../../engine/split.ts';
 import { Button } from './controls.tsx';
 import { Icon } from './icons.tsx';
 import { FileButton, takeFiles, useAssetUrl } from './Pictures.tsx';
@@ -30,7 +31,7 @@ export function Stage() {
         <canvas ref={canvas} className="stage-canvas" role="img" aria-label={shot ? `Preview of ${shot.name || 'this shot'}` : 'Preview'} onClick={() => { if (!aiming) toggle(); }} style={{ opacity: shown && !busy ? 1 : 0 }} />
         {busy && shot && <Developing source={shot.source} text={STAGE_TEXT[busy.stage]} value={overall(busy.stage, busy.value)} />}
         {failed && shot && <div className="stage-note" role="alert"><strong>This picture did not work</strong><p>{failed}</p><div className="row"><Button icon="retry" onClick={() => void retry(shot.source).catch(() => {})}>Try again</Button><Button onClick={() => ui({ panel: 'pictures' })}>Choose another</Button></div></div>}
-        {shot && !failed && aspect < 0.8 && <SafeZone />}{shot && !busy && !failed && <><Aim /><TitleHandles w={size.w} h={size.h} /><CaptionHandle h={size.h} /></>}
+        {shot && !failed && aspect < 0.8 && <SafeZone />}{shot && !busy && !failed && <><Aim /><TitleHandles w={size.w} h={size.h} area={splitAreas(film.split, aspect).film} /><CaptionHandle h={size.h} /></>}
         {first && shown && !busy && !aiming && <Button kind="primary" icon="sound" className="stage-sound" onClick={() => { seek(0); void setSound(true); }}>Play with sound</Button>}
         {!playing && shown && !busy && !aiming && <span className="stage-play" aria-hidden="true"><Icon name="play" size={34} /></span>}
       </div>
@@ -71,15 +72,15 @@ function Aim() {
 }
 
 /** Titles can be dragged where they stand. Shown while the Text panel is open. */
-function TitleHandles({ w, h }: { w: number; h: number }) {
-  const open = useUi((s) => s.panel === 'text'), chosen = useUi((s) => s.title), shot = useShot(), drag = useRef<{ i: number; dx: number; dy: number } | null>(null), root = useRef<HTMLDivElement>(null);
+function TitleHandles({ w: wide, h: high, area }: { w: number; h: number; area: Area }) {
+  const w = wide * area.w, h = high * area.h, open = useUi((s) => s.panel === 'text'), chosen = useUi((s) => s.title), shot = useShot(), drag = useRef<{ i: number; dx: number; dy: number } | null>(null), root = useRef<HTMLDivElement>(null);
   useEffect(() => onTime(() => {
     const s = currentShot(useFilm.getState()), p = s && layout(useFilm.getState().film).placed.find((x) => x.shot.id === s.id);
     root.current?.querySelectorAll<HTMLElement>('[data-i]').forEach((el) => { const t = s?.titles[Number(el.dataset.i)], at = now() - (p?.start ?? 0); el.hidden = !t || at < t.start - 0.01 || at > t.end + 0.01; });
   }), [open, shot?.titles.length]);
   if (!open || !shot?.titles.length) return null;
   return (
-    <div className="title-handles" ref={root}>
+    <div className="title-handles" ref={root} style={{ left: wide * area.x, top: high * area.y, width: w, height: h }}>
       {shot.titles.map((t, i) => (
         <button key={i} type="button" data-i={i} data-on={chosen === i || undefined} aria-label={`Title: ${t.text || 'empty'}. Drag to move.`} style={{ left: t.x * w, top: t.y * h }}
           onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); ui({ title: i }); drag.current = { i, dx: e.clientX - t.x * w, dy: e.clientY - t.y * h }; }}

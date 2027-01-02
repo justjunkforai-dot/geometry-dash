@@ -63,10 +63,12 @@ export function covered(t: Title, y: number, sight: Sight, aspect: number): numb
 }
 
 /** Puts a card where the subject overlaps it a little, which is what makes it look built into the place. If no such spot exists, it stands in front. */
+/** Cards nobody has touched, ready to be placed again in a frame of another shape. */
+export const loosened = (list: Title[]): Title[] => list.map((t) => { if (!t.placed || t.placed[0] !== t.y || t.placed[1] !== t.size) return t; const { placed: _, ...rest } = t; return { ...rest, size: 1, color: t.color === INK ? cardTitle('').color : t.color, auto: true }; });
 export function placeCard(t: Title, sight: Sight, aspect: number): Title {
-  const { auto: _, ...rest } = t, tall = aspect < 0.8, head = tall ? 0.085 : 0.06, foot = tall ? 0.56 : 0.66;
+  const { auto: _, ...rest } = t, tall = aspect < 0.8, head = tall ? 0.085 : 0.06, foot = tall ? 0.56 : 0.66, at = (y: number, size: number, behind: boolean): Title => ({ ...rest, y, size, behind, placed: [y, size] });
   // A smaller word behind something looks better than a large one in front of everything.
   const spots = [1, 0.76].flatMap((k) => { const size = t.size * k, half = stackOf(t.text, aspect, 1, size).h / 2, top = head + half; return Array.from({ length: 9 }, (_, i) => top + Math.max(0, foot - half - top) * (i / 8)).map((y) => { const hide = covered({ ...t, size }, y, sight, aspect); return { y, size, most: Math.max(...hide), any: hide.reduce((a, b) => a + b, 0) / hide.length }; }); });
-  const good = spots.filter((s) => s.any > 0.05 && s.most < 0.28).sort((a, b) => b.size - a.size || Math.abs(a.any - 0.16) - Math.abs(b.any - 0.16))[0]; if (good) return { ...rest, y: good.y, size: good.size, behind: true };
-  const clear = spots.find((s) => s.most <= 0.05); return clear ? { ...rest, y: clear.y, size: clear.size, behind: true } : { ...rest, y: spots[0].y + (tall ? 0.02 : 0), behind: false };
+  const good = spots.filter((s) => s.any > 0.05 && s.most < 0.28).sort((a, b) => b.size - a.size || Math.abs(a.any - 0.16) - Math.abs(b.any - 0.16))[0]; if (good) return at(good.y, good.size, true);
+  const clear = spots.find((s) => s.most <= 0.05); return clear ? at(clear.y, clear.size, true) : at(spots[0].y + (tall ? 0.02 : 0), t.size, false);
 }

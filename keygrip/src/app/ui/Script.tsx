@@ -1,24 +1,25 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ACCENTS, CAPTION_STYLES, CAPTIONS, restingHeight } from '../../engine/captions.ts';
+import { ACCENTS, CAPTION_STYLES, CAPTIONS } from '../../engine/captions.ts';
 import { cardText } from '../../engine/cards.ts';
 import { layout, newFilm } from '../../engine/film.ts';
 import { plainLine, splitScript } from '../../engine/narration.ts';
 import { VOICES } from '../../engine/voice/voices.ts';
 import type { CaptionStyle, Captions, Film, Narration, Shot } from '../../engine/types.ts';
 import { drawCaptions } from '../play/captions.ts';
-import { filmAspect } from '../play/frame.ts';
+import { filmAspect, shotAspect } from '../play/frame.ts';
 import { wake } from '../play/sound.ts';
 import { seek, setSound } from '../play/player.ts';
 import { isOwn, retryVoice, sayOnce, SILENT, stateOf, timingFor, useVoice, voiceOf } from '../play/voice.ts';
 import { blankShot, removeShot, select, undo, useFilm, useShot } from '../state/film.ts';
 import { api, assetOf, useLibrary } from '../state/library.ts';
 import { sampleUrl } from '../state/samples.ts';
-import { findMoments, isCard, layScript, mergeLine, putPictures, setCaptions, setCard, setEdit, setLine, setNarration, setOverlay, splitLine } from '../state/script.ts';
+import { findMoments, isCard, layScript, mergeLine, putPictures, setCaptions, setCard, setEdit, setLine, setNarration, setOverlay, splitLine, restOf } from '../state/script.ts';
 import { canSearch } from '../state/stock.ts';
 import { problem, toast, ui, useUi } from '../state/ui.ts';
 import { lookFor } from '../story.ts';
 import { Button, Empty, seconds, Slider, Toggle } from './controls.tsx';
 import { EnergyFields } from './Formats.tsx';
+import { SplitFields } from './Split.tsx';
 import { OwnVoice } from './OwnVoice.tsx';
 import { Thumb } from './Pictures.tsx';
 
@@ -67,7 +68,7 @@ function FindPictures() {
   const go = async (which: Shot[]) => {
     const stop = new AbortController(); setRun({ stop, done: 0, total: which.length });
     try {
-      const found = await lookFor(which, filmAspect(film), (done, total) => setRun({ stop, done, total }), stop.signal), left = which.length - found.size;
+      const found = await lookFor(which, shotAspect(film), (done, total) => setRun({ stop, done, total }), stop.signal), left = which.length - found.size;
       if (useFilm.getState().film.id !== film.id) return;
       if (found.size) putPictures(found);
       toast(!found.size ? 'Nothing fitting was found. Try other words in the picture of a line.' : left ? `${found.size} of ${which.length} lines have a new picture.` : 'Every line has a picture.', found.size ? { action: { label: 'Undo', run: undo } } : {});
@@ -174,6 +175,7 @@ function EnergyPart() {
       {shot && <label className="field"><span>Big word on this shot</span><input value={draft ?? (card ? cardText(card) : '')} maxLength={18} placeholder="10 SECONDS" spellCheck={false} onChange={(e) => setDraft(e.target.value)} onBlur={put} onKeyDown={(e) => { if (e.key === 'Enter') put(); e.stopPropagation(); }} /></label>}
       {spoken && <Button onClick={() => { const n = findMoments(); toast(n ? `${n} moments marked.` : 'Nothing new to mark. Put *stars* around a word to stress it.'); }}>Find the big moments</Button>}
       <p className="fine">Zooms and hits land on words with *stars* around them, on cuts and on big words. Finding the big moments marks them in the script for you: numbers, times, and the word a line ends on.</p>
+      <SplitFields />
     </div>
   );
 }
@@ -198,7 +200,7 @@ export function CaptionStyles({ value, accent, onPick }: { value: CaptionStyle |
 export const Accents = ({ value, onPick }: { value: string; onPick: (c: string) => void }) => <fieldset className="inks"><legend>Colour</legend>{ACCENTS.map(([c, n]) => <button key={c} type="button" aria-label={n} title={n} aria-pressed={value === c} style={{ background: c }} onClick={() => onPick(c)} />)}<label title="Any colour" style={{ background: ACCENTS.some(([c]) => c === value) ? undefined : value }}><span className="sr">Any colour</span><input type="color" value={value} onChange={(e) => onPick(e.target.value)} /></label></fieldset>;
 
 function CaptionsPart() {
-  const film = useFilm((s) => s.film), aspect = filmAspect(film), c: Captions = film.captions ?? { ...CAPTIONS, y: restingHeight(aspect) }, safe = useUi((s) => s.safe), rest = restingHeight(aspect);
+  const film = useFilm((s) => s.film), aspect = filmAspect(film), c: Captions = film.captions ?? { ...CAPTIONS, y: restOf(film) }, safe = useUi((s) => s.safe), rest = restOf(film);
   return (
     <div className="panel-scroll">
       <Toggle label="Captions" hint="Word by word, in time with the voice" checked={!!film.captions?.on} onChange={(on) => setCaptions({ on })} />

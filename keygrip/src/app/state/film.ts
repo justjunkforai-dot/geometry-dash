@@ -1,3 +1,4 @@
+import { readSplit } from '../../engine/split.ts';
 import { create } from 'zustand';
 import { layout, newFilm } from '../../engine/film.ts';
 import { LENS, NO_ADJUST, newId } from '../../engine/shot.ts';
@@ -143,5 +144,5 @@ export function readFilm(raw: unknown): Film | null {
       moves: (s.moves ?? []).filter((m) => moveById.get(m.id)?.pose), effects: (s.effects ?? []).filter((e) => effectById.has(e.id)), titles: Array.isArray(s.titles) ? s.titles : [],
     };
   });
-  return { ...base, ...f, id: typeof f.id === 'string' ? f.id : base.id, name: typeof f.name === 'string' ? f.name : base.name, shots, joins: f.joins ?? {}, music: f.music ?? null, narration: f.narration && typeof f.narration.voice === 'string' ? { voice: f.narration.voice, speed: num(f.narration.speed, 1, 0.6, 1.6), volume: num(f.narration.volume, 1, 0, 1.5) } : undefined, captions: f.captions && captionStyle.has(f.captions.style) ? { ...CAPTIONS, ...f.captions, y: num(f.captions.y, 0.66, 0, 1), size: num(f.captions.size, 1, 0.4, 2) } : undefined, fps: f.fps === 30 || f.fps === 60 ? f.fps : 24, edit: f.edit ? { punch: num(f.edit.punch, 0, 0, 1), hits: num(f.edit.hits, 0, 0, 1) } : undefined, overlay: f.overlay ? { handle: typeof f.overlay.handle === 'string' ? f.overlay.handle.slice(0, 40) : '', bar: !!f.overlay.bar } : undefined };
+  return { ...base, ...f, id: typeof f.id === 'string' ? f.id : base.id, name: typeof f.name === 'string' ? f.name : base.name, shots, joins: f.joins ?? {}, music: f.music ?? null, narration: f.narration && typeof f.narration.voice === 'string' ? { voice: f.narration.voice, speed: num(f.narration.speed, 1, 0.6, 1.6), volume: num(f.narration.volume, 1, 0, 1.5) } : undefined, captions: f.captions && captionStyle.has(f.captions.style) ? { ...CAPTIONS, ...f.captions, y: num(f.captions.y, 0.66, 0, 1), size: num(f.captions.size, 1, 0.4, 2) } : undefined, fps: f.fps === 30 || f.fps === 60 ? f.fps : 24, edit: f.edit ? { punch: num(f.edit.punch, 0, 0, 1), hits: num(f.edit.hits, 0, 0, 1) } : undefined, overlay: f.overlay ? { handle: typeof f.overlay.handle === 'string' ? f.overlay.handle.slice(0, 40) : '', bar: !!f.overlay.bar } : undefined, split: readSplit(f.split) };
 }

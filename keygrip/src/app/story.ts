@@ -8,7 +8,7 @@ import { moveById } from '../engine/moves/catalog.ts';
 import { plainLine } from '../engine/narration.ts';
 import { SCORES } from '../engine/sound/score.ts';
 import { ideasPrompt, IDEAS_SCHEMA, keywords, looseJson, matchPictures, plainPost, plainStory, postPrompt, readPost, readStory, SPOKEN_MOVES, storyPrompt, storySchema } from '../engine/story.ts';
-import { ASPECTS, type Asset, type Film, type Idea, type Job, type JoinKind, type Kit, type ModelDetail, type ModelSummary, type Post, type Shot, type StockPicture, type Story, type StoryBrief, type StoryLine } from '../engine/types.ts';
+import { ASPECTS, type Asset, type Film, type Idea, type Job, type JoinKind, type Kit, type ModelDetail, type ModelSummary, type Post, type Shot, type Split, type StockPicture, type Story, type StoryBrief, type StoryLine } from '../engine/types.ts';
 import { askChrome, chromeWriter, claudeHere } from './host.ts';
 import { dressed, exampleById } from './examples.ts';
 import { NARRATION, settled } from './play/voice.ts';
@@ -17,10 +17,11 @@ import { withMove } from './state/film.ts';
 import { api, assetOf, useLibrary } from './state/library.ts';
 import { SAMPLES, SHELF } from './state/samples.ts';
 import { canSearch, searchStock, SOURCES, takeStock, type Kind } from './state/stock.ts';
+import { captionRest, pickLoop, sharedAspect, SPLIT } from '../engine/split.ts';
 import { shotFrom } from './ui/Pictures.tsx';
 import { useDraft } from './views/draft.ts';
 
-export const KIT: Kit = { narration: NARRATION, captions: CAPTIONS, shape: '9:16', music: 'auto', musicVolume: 0.5, look: 'auto', cuts: 'mixed', seconds: 45, pictures: 'stock', format: null, edit: { punch: 0.7, hits: 0.8 }, cards: true, overlay: { handle: '', bar: false } };
+export const KIT: Kit = { narration: NARRATION, captions: CAPTIONS, shape: '9:16', music: 'auto', musicVolume: 0.5, look: 'auto', cuts: 'mixed', seconds: 45, pictures: 'stock', format: null, edit: { punch: 0.7, hits: 0.8 }, cards: true, overlay: { handle: '', bar: false }, split: null };
 /** Settings stored by an earlier version get whatever has been added since. */
 export const fullKit = (k: Partial<Kit> | undefined): Kit => ({ ...KIT, ...k, narration: { ...KIT.narration, ...k?.narration }, captions: { ...KIT.captions, ...k?.captions }, edit: { ...KIT.edit, ...k?.edit }, overlay: { ...KIT.overlay, ...k?.overlay } });
 
@@ -117,15 +118,19 @@ function fromShelf(story: Story): string[] {
   const { assets } = useLibrary.getState(), own = assets.filter((a) => a.origin !== 'render').map((a) => ({ source: `asset:${a.id}`, words: a.name.replace(/\.\w+$/, '') }));
   return matchPictures(story.lines, [...own, ...SAMPLES.map((s) => ({ source: `sample:${s.id}`, words: `${s.label} ${s.words}` }))], turned(own.length ? own.map((a) => a.source) : SHELF.map((s) => `sample:${s.id}`)));
 }
+const frameOf = (k: Pick<Kit, 'shape'>) => (k.shape === 'source' ? 9 / 16 : ASPECTS[k.shape]);
+const splitOf = (k: Pick<Kit, 'split'>): Split | undefined => (k.split ? { ...SPLIT, with: k.split } : undefined);
+/** The shape of the part of the frame that shows the pictures. */
+const partOf = (k: Pick<Kit, 'shape' | 'split'>) => sharedAspect(splitOf(k), frameOf(k));
 /** One source per line. A line nothing was found for borrows from a neighbour, or from the shelf, so there is always a film. */
-export async function picturesFor(story: Story, how: Kit['pictures'], shape: Kit['shape'], mine: string[], onEach?: (done: number, total: number) => void, signal?: AbortSignal): Promise<Found> {
-  const own = mine.length ? mine : fromShelf(story), total = story.lines.length;
+export async function picturesFor(story: Story, kit: Pick<Kit, 'pictures' | 'shape' | 'split'>, mine: string[], onEach?: (done: number, total: number) => void, signal?: AbortSignal): Promise<Found> {
+  const how = kit.pictures, aspect = partOf(kit), own = mine.length ? mine : fromShelf(story), total = story.lines.length;
   if (how === 'mine' || (how === 'make' ? !canPaint() : !canSearch())) return { sources: story.lines.map((_, i) => own[i % own.length]), missing: [], why: '' };
-  const aspect = shape === 'source' ? 9 / 16 : ASPECTS[shape], used = new Set<string>(), got = new Array<string | null>(total).fill(null); let done = 0, problem: unknown = null;
+  const used = new Set<string>(), got = new Array<string | null>(total).fill(null); let done = 0, problem: unknown = null;
   onEach?.(0, total);
   const work = async (i: number) => {
     const l = story.lines[i];
-    try { const a = how === 'make' ? await paint(l.picture, shape === 'source' ? '9:16' : shape, signal) : (how === 'footage' ? await find(l, aspect, 'video', used, signal) : null) ?? (await find(l, aspect, 'image', used, signal)); if (a) got[i] = `asset:${a.id}`; } catch (e) { if (e instanceof DOMException && e.name === 'AbortError') throw e; problem = e; }
+    try { const a = how === 'make' ? await paint(l.picture, kit.split ? '1:1' : kit.shape === 'source' ? '9:16' : kit.shape, signal) : (how === 'footage' ? await find(l, aspect, 'video', used, signal) : null) ?? (await find(l, aspect, 'image', used, signal)); if (a) got[i] = `asset:${a.id}`; } catch (e) { if (e instanceof DOMException && e.name === 'AbortError') throw e; problem = e; }
     onEach?.(++done, total);
   };
   const queue = story.lines.map((_, i) => i), hand = async () => { for (let i = queue.shift(); i !== undefined; i = queue.shift()) { signal?.throwIfAborted(); await work(i); } };
@@ -154,9 +159,11 @@ export async function buildStory(story: Story, sources: string[], kit: Kit, chan
   }
   const cuts = kit.cuts === 'hard' ? [] : kit.cuts === 'soft' ? SOFT : MIXED;
   if (cuts.length) shots.slice(0, -1).forEach((s, i) => { const kind = cuts[i % cuts.length]; if (kind !== 'cut') film.joins[s.id] = { kind, duration: FOR[kind] ?? 0.5 }; });
-  const wanted = kit.music === 'auto' ? story.music : kit.music, score = SCORES.find((s) => s.id === wanted), aspect = kit.shape === 'source' ? 9 / 16 : ASPECTS[kit.shape];
+  const wanted = kit.music === 'auto' ? story.music : kit.music, score = SCORES.find((s) => s.id === wanted), aspect = frameOf(kit), rest = restingHeight(aspect), put = kit.captions.y || rest;
+  // Every film of a channel starts somewhere else in its loop or its clip, so that no two open alike.
+  const beside = kit.split ? { ...SPLIT, with: pickLoop(kit.split, Math.random()), from: 0 } : undefined, clip = beside && assetOf(beside.with); if (beside) beside.from = Math.round(Math.random() * (clip ? Math.max(0, clip.duration - 60) : 40) * 10) / 10;
   return settled({
-    ...film, shape: kit.shape, fps: 30, shots, channel, narration: { ...kit.narration }, captions: { ...kit.captions, y: kit.captions.y || restingHeight(aspect) }, edit: { ...kit.edit }, overlay: kit.overlay.handle || kit.overlay.bar ? { ...kit.overlay } : undefined,
+    ...film, shape: kit.shape, fps: 30, shots, channel, narration: { ...kit.narration }, captions: { ...kit.captions, y: Math.abs(put - rest) < 0.015 ? captionRest(beside, aspect) : put }, split: beside, edit: { ...kit.edit }, overlay: kit.overlay.handle || kit.overlay.bar ? { ...kit.overlay } : undefined,
     music: score ? { file: `score:${score.id}`, name: score.label, offset: 0, volume: kit.musicVolume } : null, post: story.post,
   });
 }
@@ -174,7 +181,7 @@ export async function lookFor(shots: Shot[], aspect: number, onEach: (done: numb
 export type Step = { at: 'writing'; download?: number } | { at: 'pictures'; done: number; total: number } | { at: 'cutting' };
 export async function makeStory(o: { brief: StoryBrief; kit: Kit; mine: string[]; /** A plan that is already written. */ story?: Story; writer?: Writer; channel?: string; onStep?: (s: Step) => void; signal?: AbortSignal }): Promise<{ film: Film; missing: number; why: string }> {
   o.onStep?.({ at: 'writing' });
-  const story = o.story ?? (await writeStory({ ...o.brief, format: o.kit.format ?? undefined }, o.signal, o.writer, (download) => o.onStep?.({ at: 'writing', download }))), { sources, missing, why } = await picturesFor(story, o.kit.pictures, o.kit.shape, o.mine, (done, total) => o.onStep?.({ at: 'pictures', done, total }), o.signal);
+  const story = o.story ?? (await writeStory({ ...o.brief, format: o.kit.format ?? undefined }, o.signal, o.writer, (download) => o.onStep?.({ at: 'writing', download }))), { sources, missing, why } = await picturesFor(story, o.kit, o.mine, (done, total) => o.onStep?.({ at: 'pictures', done, total }), o.signal);
   o.onStep?.({ at: 'cutting' });
   const film = await buildStory(story, sources, o.kit, o.channel); return { film: { ...film, shots: film.shots.map((s, i) => (missing.includes(i) ? { ...s, standIn: true } : s)) }, missing: missing.length, why };
 }

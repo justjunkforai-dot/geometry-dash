@@ -1,24 +1,28 @@
-import { CAPTIONS, restingHeight } from '../../engine/captions.ts';
+import { CAPTIONS } from '../../engine/captions.ts';
 import { leastLengths, splitScript } from '../../engine/narration.ts';
 import { newId } from '../../engine/shot.ts';
-import { cardTitle } from '../../engine/cards.ts';
+import { cardTitle, loosened } from '../../engine/cards.ts';
 import { cardFor, SPOKEN_MOVES, stress } from '../../engine/story.ts';
-import type { Captions, Edit, Film, Narration, Overlay, Shot, Title } from '../../engine/types.ts';
+import { captionRest, SPLIT } from '../../engine/split.ts';
+import type { Captions, Edit, Film, Narration, Overlay, Shot, Split, Title } from '../../engine/types.ts';
 import { filmAspect } from '../play/frame.ts';
 import { isOwn, NARRATION, timingFor, voiceOf } from '../play/voice.ts';
 import { prefs } from './db.ts';
 import { edit, patchShot, select, UNAIMED, useFilm, withMove } from './film.ts';
 import { ui } from './ui.ts';
 
+export const restOf = (f: Film) => captionRest(f.split, filmAspect(f));
 /** The first spoken line gives the film a voice and captions, as they were used last time. */
 export function voiced(f: Film): Film {
   if (f.narration && f.captions) return f;
-  return { ...f, narration: f.narration ?? prefs.get<Narration>('narration', NARRATION), captions: f.captions ?? { ...prefs.get<Captions>('captions', CAPTIONS), y: restingHeight(filmAspect(f)) } };
+  return { ...f, narration: f.narration ?? prefs.get<Narration>('narration', NARRATION), captions: f.captions ?? { ...prefs.get<Captions>('captions', CAPTIONS), y: restOf(f) } };
 }
 export const setNarration = (p: Partial<Narration>, tag = '') => edit((f) => { const narration = { ...voiceOf(f), ...p }; if (!isOwn(narration)) prefs.set('narration', narration); return { ...f, narration }; }, tag && `narration.${tag}`);
-export const setCaptions = (p: Partial<Captions>, tag = '') => edit((f) => { const captions = { ...CAPTIONS, y: restingHeight(filmAspect(f)), ...f.captions, ...p }; prefs.set('captions', captions); return { ...f, captions }; }, tag && `captions.${tag}`);
+export const setCaptions = (p: Partial<Captions>, tag = '') => edit((f) => { const captions = { ...CAPTIONS, y: restOf(f), ...f.captions, ...p }; prefs.set('captions', captions); return { ...f, captions }; }, tag && `captions.${tag}`);
 export const setEdit = (p: Partial<Edit>) => edit((f) => ({ ...f, edit: { punch: 0, hits: 0, ...f.edit, ...p } }), `edit.${Object.keys(p)[0]}`);
 export const setOverlay = (p: Partial<Overlay>) => edit((f) => ({ ...f, overlay: { handle: '', bar: false, ...f.overlay, ...p } }), `overlay.${Object.keys(p)[0]}`);
+/** Puts something beside the film, or takes it away. Captions that stood at rest move along to their new place. */
+export const setSplit = (p: Partial<Split> | null, tag = '') => edit((f) => { const g: Film = { ...f, split: p ? { ...SPLIT, ...f.split, ...p } : undefined, shots: !p === !f.split ? f.shots : f.shots.map((s) => (s.titles.some((t) => t.placed) ? { ...s, titles: loosened(s.titles) } : s)) }; return f.captions && Math.abs(f.captions.y - restOf(f)) < 0.015 ? { ...g, captions: { ...f.captions, y: restOf(g) } } : g; }, tag && `split.${tag}`);
 /** A big word that opens a shot, as opposed to a title someone placed later on. */
 export const isCard = (t: Title) => t.style === 'stack' && t.start < 0.4;
 const withCard = (s: Shot, text: string): Shot => ({ ...s, titles: [...(text.trim() ? [cardTitle(text)] : []), ...s.titles.filter((t) => !isCard(t))] });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardTitle, covered, inked, placeCard, sightOf, stackOf } from '../../src/engine/cards.ts';
+import { cardTitle, covered, inked, placeCard, loosened, sightOf, stackOf } from '../../src/engine/cards.ts';
 import { layout, newFilm } from '../../src/engine/film.ts';
 import { hitsOf, punchAt } from '../../src/engine/hits.ts';
 import { defaultShot } from '../../src/engine/shot.ts';
@@ -35,6 +35,7 @@ describe('their sound', () => {
 });
 describe('big words', () => {
   const sight = (inside: (x: number, y: number) => boolean) => (x: number, y: number) => [inside(x, y)], t = cardTitle('10 seconds'), tall = 9 / 16;
+  it('can be placed again until someone moves them', () => { const s = sight((x, y) => x > 0.42 && x < 0.58 && y > 0.2), p = placeCard(t, s, tall), [again] = loosened([p]); expect(again.auto).toBe(true); expect(placeCard(again, s, tall)).toEqual(p); const moved = { ...p, y: p.y + 0.1 }; expect(loosened([moved])).toEqual([moved]); });
   it('stand behind a subject that only touches them', () => { const p = placeCard(t, sight((x, y) => x > 0.42 && x < 0.58 && y > 0.2), tall); expect(p.behind).toBe(true); expect(p.auto).toBeUndefined(); });
   it('move out of the way of a wall, and stand in front if there is no way round', () => { const wall = sight((_, y) => y > 0.34), p = placeCard(t, wall, tall); expect(p.behind).toBe(true); expect(Math.max(...covered(p, p.y, wall, tall))).toBeLessThan(0.42); expect(placeCard(t, sight(() => true), tall)).toMatchObject({ behind: false }); });
   it('count the worst moment of the shot', () => { expect(covered(t, 0.3, sight(() => true), tall)).toEqual([1, 1]); expect(covered(t, 0.3, sight(() => false), tall)).toEqual([0, 0]); expect(covered(t, 0.3, () => [false, true], tall)).toEqual([1, 1]); });
