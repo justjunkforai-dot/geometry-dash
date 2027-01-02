@@ -25,7 +25,7 @@ export async function saveFile(blob: Blob, filename: string): Promise<boolean> {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
   return true;
 }
-export const fileName = (name: string, ext: string) => `${(name || 'keygrip').normalize('NFKD').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'keygrip'}.${ext}`;
+export const fileName = (name: string, ext: string) => `${(name || 'keygrip').normalize('NFKD').replace(/[\u0300-\u036f]+/g, '').replace(/[^\p{L}\p{M}\p{N}_\- ]+/gu, '').normalize('NFC').trim().replace(/\s+/g, '-').toLowerCase() || 'keygrip'}.${ext}`;
 
 /* ---- The small language model that ships inside desktop Chrome: free, private, nothing to install. ---- */
 

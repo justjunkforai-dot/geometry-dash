@@ -1,3 +1,4 @@
+import { openingsOf } from '../../engine/openings.ts';
 import { writeIn } from '../../engine/voice/languages.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { formatById } from '../../engine/formats.ts';
@@ -20,12 +21,13 @@ export function StoryMaker({ pictures, picks, onMake }: { pictures: string[]; /*
   const [channel, setChannel] = useState(''), [own, setOwn] = useState<Kit>(() => fullKit(prefs.get<Partial<Kit>>('kit', { format: 'what-if' }))), [run, setRun] = useState<{ stop: AbortController; step: Step | null } | null>(null);
   useEffect(() => () => run?.stop.abort(), []); // eslint-disable-line
   const chosen = channels.find((c) => c.id === channel), kit = chosen?.kit ?? own, set = (k: Kit) => { setOwn(k); prefs.set('kit', k); }, format = formatById.get(kit.format ?? ''), lines = useMemo(() => splitScript(script, format?.most), [script, format]), from = sourceOf(kit), chat = how === 'topic' && who?.id === 'chat';
-  const brief = { topic: (how === 'topic' ? topic : script).trim(), verbatim: how === 'script', seconds: kit.seconds, channel: chosen?.about || undefined, format: kit.format ?? undefined, language: writeIn(how === 'topic' ? topic : script, kit.narration.voice) }, ready = chat ? !!pasted : !!brief.topic && (how === 'script' || !!who);
+  const brief = { topic: (how === 'topic' ? topic : script).trim(), verbatim: how === 'script', seconds: kit.seconds, channel: chosen?.about || undefined, format: kit.format ?? undefined, openings: kit.openings, language: writeIn(how === 'topic' ? topic : script, kit.narration.voice) }, ready = chat ? !!pasted : !!brief.topic && (how === 'script' || !!who);
   const go = async () => {
     const stop = new AbortController(); setRun({ stop, step: null });
     try {
-      const { film, missing, why } = await makeStory({ brief, story: chat ? pasted! : undefined, writer: who?.id === 'chat' ? undefined : who?.id, kit: { ...kit, pictures: from }, mine: pictures, channel: chosen?.id, signal: stop.signal, onStep: (step) => setRun((r) => r && { ...r, step }) });
+      const { film, missing, why, short } = await makeStory({ brief, story: chat ? pasted! : undefined, writer: who?.id === 'chat' ? undefined : who?.id, kit: { ...kit, pictures: from }, mine: pictures, channel: chosen?.id, signal: stop.signal, onStep: (step) => setRun((r) => r && { ...r, step }) });
       onMake(Promise.resolve(film)); if (missing) { toast(`${why ? `${why} ` : ''}${missing === film.shots.length ? 'The film uses stand-in pictures for now.' : missing === 1 ? 'One line has a stand-in picture for now.' : `${missing} lines have stand-in pictures for now.`}`, { for: 9000 }); ui({ panel: 'script', script: 'lines' }); }
+      if (short) toast(openingsOf(film).length > 1 ? 'Some of the other openings could not be written. Add them under Script.' : 'The other openings could not be written. Add them under Script.', { for: 9000 });
     } catch (e) { problem(e); } finally { setRun(null); }
   };
   return (

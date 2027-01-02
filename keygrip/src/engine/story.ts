@@ -5,7 +5,7 @@ import { LOOKS } from './looks/catalog.ts';
 import { LOCAL_MOVES } from './moves/catalog.ts';
 import { plainLine, splitScript } from './narration.ts';
 import { SCORES } from './sound/score.ts';
-import type { Post, Story, StoryBrief, StoryLine } from './types.ts';
+import type { Hook, Post, Story, StoryBrief, StoryLine } from './types.ts';
 
 /** Camera moves that suit a voice: each goes somewhere, none fights the words, and neighbours differ. */
 export const SPOKEN_MOVES = ['dolly-in', 'truck-right', 'arc-left', 'dolly-out', 'pedestal-up', 'arc-right', 'truck-left', 'slider-push', 'crane-up', 'creep'];
@@ -81,7 +81,7 @@ Put *stars* around the single word a line lands on, in about one line in three.
 "picture" describes one real scene to show during the line: something near, a subject and something far away, with the same style, light and cast throughout. Never text in the picture and never a recognisable real person. "search" is two to four plain English words that find such a picture in a photo library: things, not ideas.
 Moves must differ between neighbours. Most lines have no effect.`;
 const list = (l: { id: string; label: string; hint: string }[], short: boolean) => l.map((m) => (short ? m.id : `${m.id}: ${m.hint}`)).join(short ? ', ' : '\n');
-const SHAPE = '{"title":string,"look":id,"music":id,"lines":[{"say":string,"card":string or null,"picture":string,"search":string,"move":id,"effect":id or null}],"post":{"titles":[3 strings under 70 characters],"description":string,"tags":[5 to 10 strings without #]}}';
+const SHAPE = (hooks: boolean) => `{"title":string,"look":id,"music":id,"lines":[{"say":string,"card":string or null,"picture":string,"search":string,"move":id,"effect":id or null}],"post":{"titles":[3 strings under 70 characters],"description":string,"tags":[5 to 10 strings without #]}${hooks ? ',"hooks":[{"say":string,"card":string or null}]' : ''}}`;
 export const wordsFor = (seconds: number) => Math.round(seconds * 2.5);
 
 function task(b: StoryBrief, f?: Format): string {
@@ -90,13 +90,14 @@ function task(b: StoryBrief, f?: Format): string {
 }
 /** The full instructions for one video, or for several at once. `small` leaves out what a small model would trip over. */
 export function storyPrompt(briefs: StoryBrief[], small = false): { system: string; prompt: string } {
-  const f = formatById.get(briefs[0].format ?? ''), moves = f ? LOCAL_MOVES.filter((m) => f.moves.includes(m.id)) : small ? LOCAL_MOVES.filter((m) => SPOKEN_MOVES.includes(m.id)) : LOCAL_MOVES, effects = f ? EFFECTS.filter((e) => f.effects.includes(e.id)) : small ? [] : EFFECTS, many = briefs.length > 1, b = briefs[0];
+  const f = formatById.get(briefs[0].format ?? ''), moves = f ? LOCAL_MOVES.filter((m) => f.moves.includes(m.id)) : small ? LOCAL_MOVES.filter((m) => SPOKEN_MOVES.includes(m.id)) : LOCAL_MOVES, effects = f ? EFFECTS.filter((e) => f.effects.includes(e.id)) : small ? [] : EFFECTS, many = briefs.length > 1, b = briefs[0], more = small ? 1 : b.openings ?? 1;
   return {
     system: RULES,
     prompt: [
       task(b, f), writeRule(b.language, b.verbatim ? '"title", "card" and everything in "post"' : '"title", every "say", every "card" and everything in "post"', ' "picture" and "search" stay in English.'),
+      wantHooks(more),
       many ? `Write ${briefs.length} separate videos, one for each subject below, in the same order. Every one follows all the rules and has the full length.` : '',
-      `Answer with JSON only, without any text around it: ${many ? `{"videos":[${SHAPE}, ...]}` : SHAPE}`,
+      `Answer with JSON only, without any text around it: ${many ? `{"videos":[${SHAPE(more > 1)}, ...]}` : SHAPE(more > 1)}`,
       `Moves:\n${list(moves, small)}`, effects.length ? `Effects, on about one line in ${f?.every ?? 5}:\n${list(effects, small)}` : 'Use null for every effect.',
       `Looks:\n${list(LOOKS, small)}`, `Music:\n${list(SCORES, small)}`,
       b.channel ? `The channel, in its owner's words:\n${b.channel}` : '',
@@ -107,6 +108,17 @@ export function storyPrompt(briefs: StoryBrief[], small = false): { system: stri
 export const ideasPrompt = (channel: string, n: number, avoid: string[], format?: string, plain = false, language?: string) => { const f = formatById.get(format ?? ''); return `You plan a channel of short narrated videos. Suggest ${n} videos, each about one specific, surprising thing that people would send to a friend, not about a broad subject.${f ? `\nThe format is "${f.label}": ${f.hint}. Examples of the tone: ${f.ideas.join('; ')}.` : ''} No emoji, no em dashes.${language ? ` ${writeRule(language, 'every title and hook')}` : ''}\n${plain ? `Answer with the ${n} topics only, one per line, without numbers.` : '"hook" is the first sentence of the video.\nAnswer with JSON only: {"ideas":[{"title":string,"hook":string}]}'}\n\nThe channel:\n${channel}\n\nAlready made, do not repeat:\n${avoid.slice(0, 100).join('\n') || 'nothing yet'}`; };
 export const postPrompt = (script: string, channel?: string) => `Write the text that goes with this short video, in the language of the script. Plain and specific, no hype, no emoji, no em dashes.\nAnswer with JSON only: {"titles":[3 strings under 70 characters],"description":string of two or three sentences,"tags":[5 to 10 strings without #]}\n${channel ? `\nThe channel:\n${channel}\n` : ''}\nThe script:\n${script}`;
 
+const WAYS = 'put the viewer in the middle of it; say the strangest thing first; claim what sounds wrong but is true; begin at the end without giving it away';
+const wantHooks = (n: number) => (n > 1 ? `Also write ${n - 1} other first ${n === 2 ? 'line' : 'lines'} in "hooks". Each could stand in for the first line while everything after it stays word for word, so it leads straight into the second line. Every one finds another way in: ${WAYS}.` : '');
+/** Asks for other first lines of a script that is finished. */
+export const hooksPrompt = (says: string[], n: number, format?: string, plain = false) => `Below is the script of a short narrated video, one line per picture. Write ${n} other first ${n === 1 ? 'line' : 'lines'}, to find out which one keeps people watching.
+Each replaces line 1 while everything after it stays word for word, so it must lead straight into line 2. Each works within one second and opens a question the viewer needs answered, in at most ${formatById.get(format ?? '')?.most ?? MOST} words, in the language of the script. Every one finds another way in: ${WAYS}.
+Say nothing that the script does not support. Write like a person talking. Never "did you know", "in this video", "imagine" or "wait for it". No emoji, no em dashes. Put *stars* around the one word the line lands on.
+${plain ? `Answer with the ${n === 1 ? 'line' : `${n} lines`} only, one per line, without numbers.` : '"card" is one to three big words on screen with the line, at most 16 characters, such as a number, a time or a place, or null.\nAnswer with JSON only: {"hooks":[{"say":string,"card":string or null}]}'}
+
+The script:
+${says.map((s, i) => `${i + 1}. ${s}`).join('\n')}`;
+
 const text = { type: 'string' }, maybe = (ids: string[]) => ({ anyOf: [{ type: 'string', enum: ids }, { type: 'null' }] });
 export function storySchema(format?: string): object {
   const f = formatById.get(format ?? ''), post = { type: 'object', properties: { titles: { type: 'array', items: text }, description: text, tags: { type: 'array', items: text } }, required: ['titles', 'description', 'tags'], additionalProperties: false };
@@ -115,7 +127,18 @@ export function storySchema(format?: string): object {
 }
 export const IDEAS_SCHEMA = { type: 'object', properties: { ideas: { type: 'array', items: { type: 'object', properties: { title: text, hook: text }, required: ['title', 'hook'], additionalProperties: false } } }, required: ['ideas'], additionalProperties: false };
 
+export const HOOKS_SCHEMA = { type: 'object', properties: { hooks: { type: 'array', items: { type: 'object', properties: { say: text, card: { anyOf: [text, { type: 'null' }] } }, required: ['say', 'card'], additionalProperties: false } } }, required: ['hooks'], additionalProperties: false };
+
 /* ---- Reading an answer ---- */
+
+/** Other first lines from a writer, or from text with one on each line. */
+export function readHooks(raw: unknown): Hook[] {
+  const all = typeof raw === 'string' ? raw.split('\n').map((t) => ({ say: t.replace(/^\s*(?:[-*\u2022]\s|\d+[.)]\s|[A-F][.):]\s)\s*/, '') })) : (Array.isArray(raw) ? raw : Array.isArray((raw as { hooks?: unknown })?.hooks) ? (raw as { hooks: unknown[] }).hooks : []) as unknown[];
+  return all.map((h): Hook => {
+    const o = (typeof h === 'string' ? { say: h } : h ?? {}) as Partial<Hook>, say = str(o.say, 300).replace(/^["“](.*)["”]$/, '$1').replace(/\s+/g, ' '), card = str(o.card, 40).replace(/\*/g, '').toUpperCase();
+    return { say: say && stress(say), card: card && card.length <= 18 && !/^(NULL|NONE)$/.test(card) ? card : cardFor(say) };
+  }).filter((h) => plainLine(h.say)).slice(0, 12);
+}
 
 /** Finds the JSON in whatever a chat assistant answered: fenced, introduced, followed by a goodbye, with typographic quotes or stray commas. */
 export function looseJson(answer: string): unknown {
@@ -142,7 +165,7 @@ export function readStory(raw: unknown, brief: StoryBrief): Story {
   if (!lines.length) throw new Error('There is no script in this answer. Say a little more about the video and try again.');
   const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   if (brief.verbatim && bare(lines.map((l) => l.say).join('')) !== bare(brief.topic)) return plainStory(brief.topic, brief.format);
-  return { title: plainLine(str(r.title, 90)) || plainLine(lines[0].say), lines, look: LOOK.has(r.look ?? '') ? r.look! : 'none', music: SONG.has(r.music ?? '') ? r.music! : f?.kit.music ?? 'drift', post: readPost(r.post, lines.map((l) => l.say)) };
+  return { title: plainLine(str(r.title, 90)) || plainLine(lines[0].say), lines, ...(Array.isArray(r.hooks) ? { hooks: readHooks(r.hooks) } : null), look: LOOK.has(r.look ?? '') ? r.look! : 'none', music: SONG.has(r.music ?? '') ? r.music! : f?.kit.music ?? 'drift', post: readPost(r.post, lines.map((l) => l.say)) };
 }
 export function readPost(raw: unknown, says: string[] = []): Post {
   const p = (raw ?? {}) as Partial<Post>, texts = (v: unknown) => (Array.isArray(v) ? v.map((x) => str(x, 120)).filter(Boolean) : []), own = plainPost(says);

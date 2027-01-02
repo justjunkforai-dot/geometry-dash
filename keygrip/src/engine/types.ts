@@ -120,7 +120,19 @@ export interface Film {
   edit?: Edit;
   overlay?: Overlay;
   split?: Split;
+  /** Other first shots to compare. Empty where the one stands that is in the film. */
+  openings?: (Shot | null)[];
+  cover?: Cover;
   updatedAt: number;
+}
+/** The picture people see before they press play. */
+export interface Cover {
+  /** The shot it shows, and how far into it, from 0 to 1. */
+  shot: string;
+  t: number;
+  title: Title;
+  /** Also closes the video, for apps that only offer its frames. */
+  last?: boolean;
 }
 /** A second moving picture beside the film. */
 export interface Split {
@@ -301,6 +313,8 @@ export interface StoryBrief {
   language?: 'en' | 'hi' | 'es' | 'fr' | 'it' | 'pt';
   /** The kind of video, by its id in `formats.ts`. It brings its own rules for the writing. */
   format?: string;
+  /** How many different first lines are wanted, counting the one in the script. */
+  openings?: number;
 }
 export interface StoryLine {
   /** One spoken sentence or clause. */
@@ -315,7 +329,9 @@ export interface StoryLine {
   card?: string | null;
 }
 export interface Post { titles: string[]; description: string; tags: string[] }
-export interface Story { title: string; lines: StoryLine[]; look: string; music: string | null; post: Post }
+/** Another first line for the same video. */
+export interface Hook { say: string; card: string | null }
+export interface Story { title: string; lines: StoryLine[]; hooks?: Hook[]; look: string; music: string | null; post: Post }
 export interface Idea { title: string; hook: string; /** The finished words, when nothing is left to write. */ script?: string; /** The finished plan, pasted back from a chat. */ story?: Story }
 
 /** Free pictures found on the web. Importing one turns it into an asset whose recipe keeps the credit. */
@@ -358,5 +374,7 @@ export interface Kit {
   overlay: Overlay;
   /** What runs in the other half of the frame: `loop:<id>`, `loop:any`, `asset:<id>`, or nothing. */
   split: string | null;
+  /** How many versions of each video there are, each with another first line. */
+  openings: number;
 }
 export interface Channel { id: string; name: string; /** Subject, audience and tone, in the owner's words. */ about: string; kit: Kit; ideas: Idea[]; createdAt: number }

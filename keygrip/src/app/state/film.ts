@@ -5,7 +5,8 @@ import { LENS, NO_ADJUST, newId } from '../../engine/shot.ts';
 import { moveById } from '../../engine/moves/catalog.ts';
 import { effectById } from '../../engine/effects/catalog.ts';
 import { CAPTIONS, captionStyle } from '../../engine/captions.ts';
-import { inked, placeCard, sightOf, type Light, type Sight } from '../../engine/cards.ts';
+import { cardTitle, inked, placeCard, sightOf, type Light, type Sight } from '../../engine/cards.ts';
+import { tidyOpenings } from '../../engine/openings.ts';
 import type { Scene } from '../../engine/scene.ts';
 import type { Film, Join, Layer, Shot } from '../../engine/types.ts';
 
@@ -135,7 +136,7 @@ export function readFilm(raw: unknown): Film | null {
   const f = raw as Partial<Film> | null;
   if (!f || typeof f !== 'object' || !Array.isArray(f.shots)) return null;
   const base = newFilm(), num = (v: unknown, d: number, a: number, b: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d);
-  const shots = f.shots.filter((s): s is Shot => !!s && typeof s.source === 'string').map((s) => {
+  const read = (s: Shot): Shot => {
     const d = blankShot(s.source);
     return {
       ...d, ...s, id: typeof s.id === 'string' ? s.id : d.id, duration: num(s.duration, 4, 0.3, 60), relief: num(s.relief, 1, 0, 2),
@@ -143,6 +144,6 @@ export function readFilm(raw: unknown): Film | null {
       line: typeof s.line === 'string' ? s.line.slice(0, 600) : undefined, pause: num(s.pause, 0, 0, 60) || undefined, brief: s.brief && typeof s.brief.picture === 'string' ? { picture: s.brief.picture, search: String(s.brief.search ?? '') } : undefined, standIn: s.standIn === true || undefined,
       moves: (s.moves ?? []).filter((m) => moveById.get(m.id)?.pose), effects: (s.effects ?? []).filter((e) => effectById.has(e.id)), titles: Array.isArray(s.titles) ? s.titles : [],
     };
-  });
-  return { ...base, ...f, id: typeof f.id === 'string' ? f.id : base.id, name: typeof f.name === 'string' ? f.name : base.name, shots, joins: f.joins ?? {}, music: f.music ?? null, narration: f.narration && typeof f.narration.voice === 'string' ? { voice: f.narration.voice, speed: num(f.narration.speed, 1, 0.6, 1.6), volume: num(f.narration.volume, 1, 0, 1.5) } : undefined, captions: f.captions && captionStyle.has(f.captions.style) ? { ...CAPTIONS, ...f.captions, y: num(f.captions.y, 0.66, 0, 1), size: num(f.captions.size, 1, 0.4, 2) } : undefined, fps: f.fps === 30 || f.fps === 60 ? f.fps : 24, edit: f.edit ? { punch: num(f.edit.punch, 0, 0, 1), hits: num(f.edit.hits, 0, 0, 1) } : undefined, overlay: f.overlay ? { handle: typeof f.overlay.handle === 'string' ? f.overlay.handle.slice(0, 40) : '', bar: !!f.overlay.bar } : undefined, split: readSplit(f.split) };
+  }, shots = f.shots.filter((s): s is Shot => !!s && typeof s.source === 'string').map(read);
+  return { ...base, ...f, id: typeof f.id === 'string' ? f.id : base.id, name: typeof f.name === 'string' ? f.name : base.name, shots, openings: tidyOpenings(f.openings, shots, read), cover: f.cover && typeof f.cover.shot === 'string' && typeof f.cover.title?.text === 'string' ? { shot: f.cover.shot, t: num(f.cover.t, 0.4, 0, 1), title: { ...cardTitle(''), ...f.cover.title }, last: f.cover.last === true || undefined } : undefined, joins: f.joins ?? {}, music: f.music ?? null, narration: f.narration && typeof f.narration.voice === 'string' ? { voice: f.narration.voice, speed: num(f.narration.speed, 1, 0.6, 1.6), volume: num(f.narration.volume, 1, 0, 1.5) } : undefined, captions: f.captions && captionStyle.has(f.captions.style) ? { ...CAPTIONS, ...f.captions, y: num(f.captions.y, 0.66, 0, 1), size: num(f.captions.size, 1, 0.4, 2) } : undefined, fps: f.fps === 30 || f.fps === 60 ? f.fps : 24, edit: f.edit ? { punch: num(f.edit.punch, 0, 0, 1), hits: num(f.edit.hits, 0, 0, 1) } : undefined, overlay: f.overlay ? { handle: typeof f.overlay.handle === 'string' ? f.overlay.handle.slice(0, 40) : '', bar: !!f.overlay.bar } : undefined, split: readSplit(f.split) };
 }

@@ -5,6 +5,7 @@ import type { Quality } from '../../engine/gl/renderer.ts';
 import { aimed } from '../state/film.ts';
 import { ensure, holdScenes, peek } from '../state/scenes.ts';
 import { exactClips } from './clips.ts';
+import { drawCover } from './cover.ts';
 import { drawFilm, filmAspect, QUALITY, shotAspect } from './frame.ts';
 import { splitShot, splitTime } from './split.ts';
 import { mixFilm } from './sound.ts';
@@ -47,10 +48,14 @@ export async function exportFilm(o: ExportJob): Promise<EncodeResult> {
     canvas.width = width; canvas.height = height;
     const g = canvas.getContext('2d', { alpha: false })!, frames = Math.max(1, Math.round(lay.total * film.fps));
     const quality: Quality = { ...QUALITY.final, moments: MOMENTS[o.quality], grid: o.quality === 'draft' ? QUALITY.live.grid : QUALITY.final.grid };
+    // The cover can close the video for a tenth of a second, so that it can be picked as a frame.
+    const end = film.cover?.last ? document.createElement('canvas') : null, tail = end ? Math.max(2, Math.round(film.fps / 10)) : 0;
+    if (end) { end.width = width; end.height = height; await drawCover(end, film, film.cover!, film.shape); holdScenes(near(0)); }
     o.onStage('Rendering');
     return await encodeVideo({
-      width, height, fps: film.fps, frames, canvas, audio, quality: o.quality, prefer: o.prefer, signal: o.signal,
+      width, height, fps: film.fps, frames: frames + tail, canvas, audio, quality: o.quality, prefer: o.prefer, signal: o.signal,
       async draw(i) {
+        if (i >= frames) { g.drawImage(end!, 0, 0); return; }
         const time = i / film.fps;
         const need = near(time); holdScenes(need); for (const source of need) if (!peek(source)) { const now = lay.placed.some((p) => p.shot.source === source && time >= p.start - 0.1 && time < p.end + 0.1), work = ensure(source); if (now) await work; else work.catch(() => {}); }
         for (const p of lay.placed) if (p.shot.clip && time >= p.start && time < p.end) await reader.load(p.shot, (time - p.start) / p.shot.duration);

@@ -11,6 +11,9 @@ const stacked = (t: string) => { const m = /^([#$£€−-]?[\d.,:]+[KMB%]?)\s+(
 export function cardTitle(text: string): Title {
   return { text: stacked(text.trim().toUpperCase()), style: 'stack', x: 0.5, y: 0.25, size: 1, color: '#f3f3f2', start: 0, end: STAY, behind: true, auto: true };
 }
+/** A big word that opens a shot, as opposed to a title someone placed later on. */
+export const isCard = (t: Title) => t.style === 'stack' && t.start < 0.4;
+export const withCard = (s: Shot, text: string): Shot => ({ ...s, titles: [...(text.trim() ? [cardTitle(text)] : []), ...s.titles.filter((t) => !isCard(t))] });
 export const cardText = (t: Title) => t.text.replace(/\n/g, ' ');
 
 /** Widths of the condensed heavy face in ems, close enough to plan with. */

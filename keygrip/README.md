@@ -30,6 +30,8 @@ Without the server, `VITE_STATIC=1 npm run build` makes a plain website in `dist
 | Pictures | Openverse, Wikimedia Commons, NASA, your own, or Pexels with a free key | fal.ai with an API key |
 | Generated pictures | A local Automatic1111 or a program that speaks the same API | fal.ai with an API key |
 | Camera, effects, captions, music, export | Built in | |
+| Several openings | Up to six first lines for one video, exported as one file each, to see which one holds people | |
+| Cover | Words in the picture, saved for tall, wide and square | |
 | Split screen | Five endless loops drawn by Keygrip, or a video of your own | |
 
 Nothing that costs money runs unless you add a key for it under Connections.

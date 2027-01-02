@@ -3,7 +3,7 @@ import { prefs } from './db.ts';
 
 export type View = 'studio' | 'channels' | 'generate' | 'library';
 export type Panel = 'script' | 'pictures' | 'moves' | 'effects' | 'looks' | 'text' | 'sound' | 'adjust';
-export type Dialog = 'export' | 'director' | 'setup' | 'keys' | 'films' | 'picture' | 'post' | 'record' | null;
+export type Dialog = 'export' | 'director' | 'setup' | 'keys' | 'films' | 'picture' | 'post' | 'record' | 'openings' | 'cover' | null;
 export interface Toast { id: number; text: string; kind: 'note' | 'problem'; action?: { label: string; run: () => void } }
 
 interface Ui {

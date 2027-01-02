@@ -167,6 +167,15 @@ describe('ideas and posts', () => {
     expect(await send('/api/story/ideas', { channel: '', count: 2, avoid: [] })).toMatchObject({ status: 400, body: { error: 'Describe the channel first.' } });
   });
 
+  it('writes other first lines for a finished script, and never the one it has', async () => {
+    replies = [{ hooks: [{ say: SAID[0], card: null }, { say: 'Nobody has *ever* opened it.', card: 'NULL' }] }];
+    const { status, body } = await send<{ hooks: { say: string; card: string | null }[] }>('/api/story/hooks', { lines: SAID, count: 2, format: 'what-if' });
+    expect(status).toBe(200);
+    expect(body.hooks).toEqual([{ say: 'Nobody has *ever* opened it.', card: null }]);
+    expect(sent[0].messages[0].content).toContain(`1. ${SAID[0].replaceAll('*', '')}`);
+    expect(await send('/api/story/hooks', { lines: [] })).toMatchObject({ status: 400, body: { error: 'There is no script yet.' } });
+  });
+
   it('writes a post for a script, and asks again when something is missing', async () => {
     replies = [{ ...post, titles: [] }, post];
     const { status, body } = await send<Post>('/api/story/post', { script: SAID.join(' ') });

@@ -6,9 +6,10 @@ import { withFormat } from '../engine/formats.ts';
 import { lookById } from '../engine/looks/catalog.ts';
 import { moveById } from '../engine/moves/catalog.ts';
 import { plainLine } from '../engine/narration.ts';
+import { addOpenings, openingsOf } from '../engine/openings.ts';
 import { SCORES } from '../engine/sound/score.ts';
-import { ideasPrompt, IDEAS_SCHEMA, keywords, looseJson, matchPictures, plainPost, plainStory, postPrompt, readPost, readStory, SPOKEN_MOVES, storyPrompt, storySchema } from '../engine/story.ts';
-import { ASPECTS, type Asset, type Film, type Idea, type Job, type JoinKind, type Kit, type ModelDetail, type ModelSummary, type Post, type Shot, type Split, type StockPicture, type Story, type StoryBrief, type StoryLine } from '../engine/types.ts';
+import { hooksPrompt, HOOKS_SCHEMA, ideasPrompt, IDEAS_SCHEMA, keywords, looseJson, matchPictures, plainPost, plainStory, postPrompt, readHooks, readPost, readStory, SPOKEN_MOVES, storyPrompt, storySchema } from '../engine/story.ts';
+import { ASPECTS, type Asset, type Film, type Hook, type Idea, type Job, type JoinKind, type Kit, type ModelDetail, type ModelSummary, type Post, type Shot, type Split, type StockPicture, type Story, type StoryBrief, type StoryLine } from '../engine/types.ts';
 import { askChrome, chromeWriter, claudeHere } from './host.ts';
 import { dressed, exampleById } from './examples.ts';
 import { NARRATION, settled } from './play/voice.ts';
@@ -23,7 +24,7 @@ import { captionRest, pickLoop, sharedAspect, SPLIT } from '../engine/split.ts';
 import { shotFrom } from './ui/Pictures.tsx';
 import { useDraft } from './views/draft.ts';
 
-export const KIT: Kit = { narration: NARRATION, captions: CAPTIONS, shape: '9:16', music: 'auto', musicVolume: 0.5, look: 'auto', cuts: 'mixed', seconds: 45, pictures: 'stock', format: null, edit: { punch: 0.7, hits: 0.8 }, cards: true, overlay: { handle: '', bar: false }, split: null };
+export const KIT: Kit = { narration: NARRATION, captions: CAPTIONS, shape: '9:16', music: 'auto', musicVolume: 0.5, look: 'auto', cuts: 'mixed', seconds: 45, pictures: 'stock', format: null, edit: { punch: 0.7, hits: 0.8 }, cards: true, overlay: { handle: '', bar: false }, split: null, openings: 1 };
 /** Settings stored by an earlier version get whatever has been added since. */
 export const fullKit = (k: Partial<Kit> | undefined): Kit => ({ ...KIT, ...k, narration: { ...KIT.narration, ...k?.narration }, captions: { ...KIT.captions, ...k?.captions }, edit: { ...KIT.edit, ...k?.edit }, overlay: { ...KIT.overlay, ...k?.overlay } });
 
@@ -75,6 +76,13 @@ export async function writePost(film: Film, channel?: string, signal?: AbortSign
   if (!w) return plainPost(says);
   const schema = { type: 'object', properties: { titles: { type: 'array', items: { type: 'string' } }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } } }, required: ['titles', 'description', 'tags'], additionalProperties: false };
   return readPost(w === 'claude' || w === 'local' ? await api('api/story/post', { json: { script, channel: channel || undefined }, signal }) : await ask(w, 'You write for social media, plainly.', postPrompt(script, channel), schema, signal), says);
+}
+
+/** Other first lines for a film that is already written. */
+export async function writeHooks(film: Film, count: number, signal?: AbortSignal, format?: string | null): Promise<Hook[]> {
+  const says = film.shots.map((s) => plainLine(s.line ?? '')).filter(Boolean), w = (await automatic())?.id; if (!w) throw nobody(); if (!says.length) throw new Error('Write the script first.');
+  const raw = w === 'claude' || w === 'local' ? await api('api/story/hooks', { json: { lines: says, count, format: format ?? undefined }, signal }) : await ask(w, 'You write the first lines of short videos.', hooksPrompt(says, count, format ?? undefined), HOOKS_SCHEMA, signal), hooks = readHooks(raw).slice(0, count);
+  if (!hooks.length) throw new Error('No openings came back. Try again.'); return hooks;
 }
 
 /* ---- Pictures ---- */
@@ -181,11 +189,16 @@ export async function lookFor(shots: Shot[], aspect: number, onEach: (done: numb
 }
 
 export type Step = { at: 'writing'; download?: number } | { at: 'pictures'; done: number; total: number } | { at: 'cutting' };
-export async function makeStory(o: { brief: StoryBrief; kit: Kit; mine: string[]; /** A plan that is already written. */ story?: Story; writer?: Writer; channel?: string; onStep?: (s: Step) => void; signal?: AbortSignal }): Promise<{ film: Film; missing: number; why: string }> {
+export async function makeStory(o: { brief: StoryBrief; kit: Kit; mine: string[]; /** A plan that is already written. */ story?: Story; writer?: Writer; channel?: string; onStep?: (s: Step) => void; signal?: AbortSignal }): Promise<{ film: Film; missing: number; why: string; /** Openings that were asked for and could not be written. */ short: number }> {
   o.onStep?.({ at: 'writing' });
-  const story = o.story ?? (await writeStory({ ...o.brief, format: o.kit.format ?? undefined, language: o.brief.language ?? writeIn(o.brief.topic, o.kit.narration.voice) }, o.signal, o.writer, (download) => o.onStep?.({ at: 'writing', download }))), { sources, missing, why } = await picturesFor(story, o.kit, o.mine, (done, total) => o.onStep?.({ at: 'pictures', done, total }), o.signal);
+  const story = o.story ?? (await writeStory({ ...o.brief, format: o.kit.format ?? undefined, openings: o.kit.openings, language: o.brief.language ?? writeIn(o.brief.topic, o.kit.narration.voice) }, o.signal, o.writer, (download) => o.onStep?.({ at: 'writing', download }))), { sources, missing, why } = await picturesFor(story, o.kit, o.mine, (done, total) => o.onStep?.({ at: 'pictures', done, total }), o.signal);
   o.onStep?.({ at: 'cutting' });
-  const film = await buildStory(story, sources, o.kit, o.channel); return { film: { ...film, shots: film.shots.map((s, i) => (missing.includes(i) ? { ...s, standIn: true } : s)) }, missing: missing.length, why };
+  const built = await buildStory(story, sources, o.kit, o.channel), more = o.kit.openings - 1; let film: Film = { ...built, shots: built.shots.map((s, i) => (missing.includes(i) ? { ...s, standIn: true } : s)) };
+  if (more > 0) {
+    const hooks = (story.hooks?.length ? story.hooks : await writeHooks(film, more, o.signal, o.kit.format).catch((e: unknown) => { if (o.signal?.aborted) throw e; return []; })).slice(0, more);
+    film = addOpenings(film, o.kit.cards ? hooks : hooks.map((h) => ({ ...h, card: null })));
+  }
+  return { film, missing: missing.length, why, short: Math.max(0, more + 1 - openingsOf(film).length) };
 }
 
 /** One of the stories that come with the app, cut by the same rules as every other film. */

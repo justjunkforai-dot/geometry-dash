@@ -26,7 +26,7 @@ import { Problem } from './problem.ts';
 import { createSpeech, SpeechBody } from './speech.ts';
 import { createStock, StockImport, StockQuery } from './stock.ts';
 import { createProjects, createStore } from './store.ts';
-import { createWriter, IdeasBody, PostBody, StoryBody } from './story.ts';
+import { createWriter, HooksBody, IdeasBody, PostBody, StoryBody } from './story.ts';
 import { createThumbs, isThumbHost } from './thumbs.ts';
 import { createWriters } from './writers.ts';
 
@@ -244,6 +244,7 @@ export function createApp({ config, env = process.env, tools: given, claudeUrl }
 
   app.post('/api/story', async (c) => slow(c, writer.story(await bodyOf(c, StoryBody), c.req.raw.signal)));
   app.post('/api/story/ideas', async (c) => slow(c, writer.ideas(await bodyOf(c, IdeasBody), c.req.raw.signal)));
+  app.post('/api/story/hooks', async (c) => slow(c, writer.hooks(await bodyOf(c, HooksBody), c.req.raw.signal)));
   app.post('/api/story/post', async (c) => slow(c, writer.post(await bodyOf(c, PostBody), c.req.raw.signal)));
 
   app.get('/api/stock', async (c) => c.json(await stock.search(queryOf(c, StockQuery))));

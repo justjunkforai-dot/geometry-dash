@@ -1,10 +1,10 @@
 import { CAPTIONS } from '../../engine/captions.ts';
 import { leastLengths, splitScript } from '../../engine/narration.ts';
 import { newId } from '../../engine/shot.ts';
-import { cardTitle, loosened } from '../../engine/cards.ts';
+import { isCard, loosened, withCard } from '../../engine/cards.ts';
 import { cardFor, SPOKEN_MOVES, stress } from '../../engine/story.ts';
 import { captionRest, SPLIT } from '../../engine/split.ts';
-import type { Captions, Edit, Film, Narration, Overlay, Shot, Split, Title } from '../../engine/types.ts';
+import type { Captions, Edit, Film, Narration, Overlay, Shot, Split } from '../../engine/types.ts';
 import { filmAspect } from '../play/frame.ts';
 import { isOwn, NARRATION, timingFor, voiceOf } from '../play/voice.ts';
 import { voiceFor } from '../../engine/voice/voices.ts';
@@ -24,9 +24,6 @@ export const setEdit = (p: Partial<Edit>) => edit((f) => ({ ...f, edit: { punch:
 export const setOverlay = (p: Partial<Overlay>) => edit((f) => ({ ...f, overlay: { handle: '', bar: false, ...f.overlay, ...p } }), `overlay.${Object.keys(p)[0]}`);
 /** Puts something beside the film, or takes it away. Captions that stood at rest move along to their new place. */
 export const setSplit = (p: Partial<Split> | null, tag = '') => edit((f) => { const g: Film = { ...f, split: p ? { ...SPLIT, ...f.split, ...p } : undefined, shots: !p === !f.split ? f.shots : f.shots.map((s) => (s.titles.some((t) => t.placed) ? { ...s, titles: loosened(s.titles) } : s)) }; return f.captions && Math.abs(f.captions.y - restOf(f)) < 0.015 ? { ...g, captions: { ...f.captions, y: restOf(g) } } : g; }, tag && `split.${tag}`);
-/** A big word that opens a shot, as opposed to a title someone placed later on. */
-export const isCard = (t: Title) => t.style === 'stack' && t.start < 0.4;
-const withCard = (s: Shot, text: string): Shot => ({ ...s, titles: [...(text.trim() ? [cardTitle(text)] : []), ...s.titles.filter((t) => !isCard(t))] });
 export const setCard = (id: string, text: string) => edit((f) => ({ ...f, shots: f.shots.map((s) => (s.id === id ? withCard(s, text) : s)) }));
 /** Marks stressed words and shows the numbers of a script, wherever a line has none yet. Returns how many it marked. */
 export function findMoments(): number {

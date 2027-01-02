@@ -2,7 +2,8 @@
 import { writeRule } from '../src/engine/voice/languages.ts';
 import { z } from 'zod';
 import { formatById } from '../src/engine/formats.ts';
-import type { Idea, Post, Story, StoryBrief } from '../src/engine/types.ts';
+import { hooksPrompt, readHooks } from '../src/engine/story.ts';
+import type { Hook, Idea, Post, Story, StoryBrief } from '../src/engine/types.ts';
 import { clean } from './claude.ts';
 import { Problem } from './problem.ts';
 import { fullStory, HOUSE, PostShape, TITLES } from './story/full.ts';
@@ -30,6 +31,8 @@ export const IdeasBody = z.object({
   avoid: z.array(z.string().max(300)).max(300).default([]), format, language,
 });
 export const PostBody = z.object({ script: z.string('There is no script yet.').trim().min(1, 'There is no script yet.').max(12_000, 'Shorten the script to under 12000 characters.'), channel });
+
+export const HooksBody = z.object({ lines: z.array(z.string().trim().min(1).max(600)).min(1, 'There is no script yet.').max(120), count: z.number().int().min(1).max(6).default(3), format });
 
 const IDEAS = `You plan a faceless short-video channel. You find subjects that make a stranger stop, and that a one-minute narrated video can really tell.
 
@@ -83,6 +86,15 @@ export function createWriter(pick: PickWriter, note: (text: string) => void = ()
       const fresh = ideas.map(({ title, hook }) => ({ title: tidyLine(title).replaceAll('*', ''), hook: oneStar(tidyLine(hook)) })).filter(({ title, hook }) => title && hook && !seen.has(key(title)) && seen.add(key(title))).slice(0, count);
       if (!fresh.length) throw new Problem(502, 'No new ideas came back. Describe the channel in more detail, or try again.');
       return { ideas: fresh };
+    },
+
+    /** Other first lines for a finished script. */
+    async hooks({ lines, count, format: id }: z.infer<typeof HooksBody>, signal: AbortSignal): Promise<{ hooks: Hook[] }> {
+      const { ask } = await pick(), said = lines.map((line) => line.replaceAll('*', '')), shape = z.object({ hooks: z.array(z.object({ say: z.string(), card: z.string().nullable().catch(null) })).min(1).max(count) });
+      const first = said[0].toLowerCase(), { hooks } = await ask({ system: `You write the first lines of short videos. ${HOUSE}`, brief: hooksPrompt(said, count, id), shape, signal, tooLong: TOO_LONG });
+      const fresh = readHooks(hooks).filter(({ say }) => say.replaceAll('*', '').toLowerCase() !== first);
+      if (!fresh.length) throw new Problem(502, 'No new openings came back. Try again.');
+      return { hooks: fresh.slice(0, count) };
     },
 
     async post({ script, channel }: z.infer<typeof PostBody>, signal: AbortSignal): Promise<Post> {

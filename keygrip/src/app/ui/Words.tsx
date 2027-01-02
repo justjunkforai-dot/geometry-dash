@@ -9,6 +9,8 @@ import { Button, Choice, Empty, seconds, Slider, Toggle } from './controls.tsx';
 const INKS = [['#f3f3f2', 'White'], ['#141414', 'Black'], ['#e7c71f', 'Yellow'], ['#af363c', 'Red'], ['#383d96', 'Blue'], ['#67bdaa', 'Green']];
 const START: Record<Title['style'], Partial<Title>> = { wide: { text: 'Opening title', y: 0.5, size: 1 }, plain: { text: 'A quiet line', y: 0.82, size: 1 }, stamp: { text: 'LOUD', y: 0.42, size: 1, behind: true }, stack: { text: '10\nSECONDS', y: 0.3, size: 1, behind: true }, caption: { text: 'What they say', y: 0.88, size: 1 } };
 
+export const Inks = ({ value, onPick }: { value: string; onPick: (c: string, tag?: string) => void }) => <fieldset className="inks"><legend>Colour</legend>{INKS.map(([c, n]) => <button key={c} type="button" aria-label={n} title={n} aria-pressed={value === c} style={{ background: c }} onClick={() => onPick(c)} />)}<label title="Any colour" style={{ background: INKS.some(([c]) => c === value) ? undefined : value }}><span className="sr">Any colour</span><input type="color" value={value} onChange={(e) => onPick(e.target.value, 'ink')} /></label></fieldset>;
+
 export function TextPanel() {
   const shot = useShot(), chosen = useUi((s) => s.title), i = shot && chosen !== null && shot.titles[chosen] ? chosen : null, t = i === null ? null : shot!.titles[i];
   if (!shot) return <Empty title="Add a picture first"><Button onClick={() => ui({ panel: 'pictures' })}>Open pictures</Button></Empty>;
@@ -28,10 +30,11 @@ export function TextPanel() {
             <Slider label="Size" value={t.size} min={0.4} max={2.5} reset={1} show={(v) => `${Math.round(v * 100)}%`} onChange={(size) => set({ size }, 'title-size')} />
             <Slider label="Appears" value={Math.min(t.start, shot.duration)} min={0} max={shot.duration} step={0.05} show={seconds} onChange={(v) => set({ start: Math.min(v, t.end - 0.2) }, 'title-start')} />
             <Slider label="Leaves" value={Math.min(t.end, shot.duration)} min={0} max={shot.duration} step={0.05} show={seconds} onChange={(v) => set({ end: Math.max(v, t.start + 0.2) }, 'title-end')} />
-            <fieldset className="inks"><legend>Colour</legend>{INKS.map(([c, n]) => <button key={c} type="button" aria-label={n} title={n} aria-pressed={t.color === c} style={{ background: c }} onClick={() => set({ color: c })} />)}<label title="Any colour" style={{ background: INKS.some(([c]) => c === t.color) ? undefined : t.color }}><span className="sr">Any colour</span><input type="color" value={t.color} onChange={(e) => set({ color: e.target.value }, 'title-ink')} /></label></fieldset>
+            <Inks value={t.color} onPick={(color, tag) => set({ color }, tag && `title-${tag}`)} />
             <p className="fine">Drag the title on the picture to place it.</p>
           </div>
         )}
+        <button type="button" className="to-cover" onClick={() => ui({ dialog: 'cover' })}><b>Cover</b><small>What people see before they press play</small></button>
       </div>
     </div>
   );

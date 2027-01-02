@@ -14,13 +14,15 @@ import { isOwn, retryVoice, sayOnce, SILENT, stateOf, timingFor, useVoice, voice
 import { blankShot, removeShot, select, undo, useFilm, useShot } from '../state/film.ts';
 import { api, assetOf, useLibrary } from '../state/library.ts';
 import { sampleUrl } from '../state/samples.ts';
-import { findMoments, isCard, layScript, mergeLine, putPictures, setCaptions, setCard, setEdit, setLine, setNarration, setOverlay, splitLine, restOf } from '../state/script.ts';
+import { isCard } from '../../engine/cards.ts';
+import { findMoments, layScript, mergeLine, putPictures, setCaptions, setCard, setEdit, setLine, setNarration, setOverlay, splitLine, restOf } from '../state/script.ts';
 import { canSearch } from '../state/stock.ts';
 import { problem, toast, ui, useUi } from '../state/ui.ts';
 import { lookFor } from '../story.ts';
 import { Button, Empty, seconds, Slider, Toggle } from './controls.tsx';
 import { EnergyFields } from './Formats.tsx';
 import { Picker } from './KitFields.tsx';
+import { OpeningsBar } from './Openings.tsx';
 import { SplitFields } from './Split.tsx';
 import { OwnVoice } from './OwnVoice.tsx';
 import { Thumb } from './Pictures.tsx';
@@ -55,6 +57,7 @@ function Lines() {
       {!written && <Paste />}
       {written && <OtherLanguage />}
       {film.shots.some((s) => s.standIn) && <FindPictures />}
+      {film.shots[0]?.line && film.shots.length > 1 && <OpeningsBar />}
       <ol>{film.shots.map((s, i) => <Line key={s.id} shot={s} index={i} on={s.id === shotId} state={stateOf(film, s, takes)} last={i === film.shots.length - 1} />)}</ol>
       {error ? <p className="warn" role="alert">{error} <button type="button" className="link" onClick={retryVoice}>Try again</button></p> : download !== null && <p className="fine" role="status">The voice is downloading, {Math.round(download * 100)}%. This happens once.</p>}
       {written && <p className="fine">{words} words, {seconds(total)}. Return cuts a line in two. Put *stars* around a word to stress it in the captions.</p>}

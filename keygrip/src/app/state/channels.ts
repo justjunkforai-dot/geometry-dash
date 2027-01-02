@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { withFormat } from '../../engine/formats.ts';
+import { versionName, versionsOf } from '../../engine/openings.ts';
 import { newId } from '../../engine/shot.ts';
 import type { Asset, Channel, Film, Idea, Kit, Project } from '../../engine/types.ts';
 import { exportFilm, type Size } from '../play/export.ts';
@@ -83,8 +84,11 @@ async function work() {
         film = await speakFilm(film, (done, total) => patch(o.id, { progress: done / Math.max(1, total) }), signal); await storeFilm(film);
         if (o.render) {
           patch(o.id, { stage: 'rendering', progress: 0 });
-          const file = await exportFilm({ film, size: prefs.get<Size>('batchSize', 1080), quality: 'high', sound: true, prefer: 'mp4', signal, onStage: () => {}, onProgress: (done, total) => patch(o.id, { progress: done / total }) });
-          await addAsset(file.blob, { name: film.name, origin: 'render', recipe: { film } });
+          const all = versionsOf(film);
+          for (const [n, v] of all.entries()) {
+            const file = await exportFilm({ film: v.film, size: prefs.get<Size>('batchSize', 1080), quality: 'high', sound: true, prefer: 'mp4', signal, onStage: () => {}, onProgress: (done, total) => patch(o.id, { progress: (n + done / total) / all.length }) });
+            await addAsset(file.blob, { name: versionName(film, v.name), origin: 'render', recipe: { film: v.film, opening: v.name } });
+          }
         }
         patch(o.id, { stage: 'done', progress: 1 });
       } catch (e) { if (!signal.aborted) patch(o.id, { stage: 'failed', note: e instanceof Error ? e.message : 'It did not work.' }); }
