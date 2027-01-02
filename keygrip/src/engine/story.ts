@@ -1,3 +1,4 @@
+import { guessLang, isFiller, writeRule } from './voice/languages.ts';
 import { EFFECTS } from './effects/catalog.ts';
 import { formatById, type Format } from './formats.ts';
 import { LOOKS } from './looks/catalog.ts';
@@ -19,12 +20,12 @@ const str = (v: unknown, most = 400) => (typeof v === 'string' ? v.replace(/\s*�
 const DULL = new Set('a an the and or but so if then than that this these those there here it its he him his she her they them their we us our you your i me my is are was were be been being am do does did done has have had having will would can could should may might must not no nor of in on at to from by for with without into onto over under about after before during until while as up down out off again once only just very more most much many some any each every all both few other another such own same too also still never ever always now when where why how what which who whom whose nobody everyone everybody something nothing anything someone one two three first last even back because through between against around like get got make made go goes went came come take took'.split(' '));
 /** Plain search words from a spoken line, for when no writer supplied any. */
 export function keywords(line: string, most = 3): string {
-  const words = plainLine(line).replace(/['’]s\b/g, '').replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter((w) => w.length > 2 && !DULL.has(w.toLowerCase()) && !/^\d+$/.test(w));
+  const words = plainLine(line).replace(/['’]s\b/g, '').replace(/[^\p{L}\p{M}\p{N}\s-]/gu, ' ').split(/\s+/).filter((w) => w.length > 2 && !DULL.has(w.toLowerCase()) && !isFiller(w, guessLang(line)) && !/^\d+$/.test(w));
   // Names first, then the longest words: they say most about what could be in a picture.
   return [...new Set(words)].map((w, i) => ({ w, i, v: (i > 0 && /^\p{Lu}/u.test(w) ? 6 : 0) + Math.min(9, w.length) })).sort((a, b) => b.v - a.v).slice(0, most).sort((a, b) => a.i - b.i).map((x) => x.w).join(' ');
 }
 const stem = (w: string) => { const s = w.toLowerCase().replace(/(ies)$/, 'y').replace(/(?<=\w{3})(ings?|ers?|ed|es|s|e)$/, ''); return s; };
-const stems = (text: string) => new Set(text.replace(/['’]s\b/g, '').split(/[^\p{L}]+/u).filter((w) => w.length > 2 && !DULL.has(w.toLowerCase())).map(stem));
+const stems = (text: string) => new Set(text.replace(/['’]s\b/g, '').split(/[^\p{L}\p{M}]+/u).filter((w) => w.length > 2 && !DULL.has(w.toLowerCase())).map(stem));
 /** Gives every line the picture that shows what it talks about. Lines without one take turns with `rest`, and no picture comes twice in a row if that can be helped. */
 export function matchPictures(lines: Pick<StoryLine, 'say' | 'search' | 'picture'>[], shelf: { source: string; words: string }[], rest: string[]): string[] {
   const known = shelf.map((p) => ({ source: p.source, words: stems(p.words) })), out: (string | null)[] = [], uses = new Map<string, number>(), use = (s: string) => { uses.set(s, (uses.get(s) ?? 0) + 1); return s; };
@@ -37,10 +38,10 @@ export function matchPictures(lines: Pick<StoryLine, 'say' | 'search' | 'picture
 /** Puts stars around the word a line lands on: the last one that means something. */
 export function stress(line: string): string {
   if (line.includes('*')) return line;
-  const words = line.split(' ');
+  const words = line.split(' '), lang = guessLang(line);
   for (let i = words.length - 1; i >= 0; i--) {
-    const m = /^([("'“‘]*)([\p{L}\p{N}$£€][\p{L}\p{N}'’,.:%-]*?)([.,!?;:…)"'”’]*)$/u.exec(words[i]);
-    if (m && m[2].length > 2 && !DULL.has(m[2].toLowerCase())) { words[i] = `${m[1]}*${m[2]}*${m[3]}`; return words.join(' '); }
+    const m = /^([("'“‘]*)([\p{L}\p{N}$£€][\p{L}\p{M}\p{N}'’,.:%-]*?)([.,!?;:…।)"'”’]*)$/u.exec(words[i]);
+    if (m && m[2].length > 2 && !DULL.has(m[2].toLowerCase()) && !isFiller(m[2], lang)) { words[i] = `${m[1]}*${m[2]}*${m[3]}`; return words.join(' '); }
   }
   return line;
 }
@@ -93,7 +94,7 @@ export function storyPrompt(briefs: StoryBrief[], small = false): { system: stri
   return {
     system: RULES,
     prompt: [
-      task(b, f),
+      task(b, f), writeRule(b.language, b.verbatim ? '"title", "card" and everything in "post"' : '"title", every "say", every "card" and everything in "post"', ' "picture" and "search" stay in English.'),
       many ? `Write ${briefs.length} separate videos, one for each subject below, in the same order. Every one follows all the rules and has the full length.` : '',
       `Answer with JSON only, without any text around it: ${many ? `{"videos":[${SHAPE}, ...]}` : SHAPE}`,
       `Moves:\n${list(moves, small)}`, effects.length ? `Effects, on about one line in ${f?.every ?? 5}:\n${list(effects, small)}` : 'Use null for every effect.',
@@ -103,8 +104,8 @@ export function storyPrompt(briefs: StoryBrief[], small = false): { system: stri
     ].filter(Boolean).join('\n\n'),
   };
 }
-export const ideasPrompt = (channel: string, n: number, avoid: string[], format?: string, plain = false) => { const f = formatById.get(format ?? ''); return `You plan a channel of short narrated videos. Suggest ${n} videos, each about one specific, surprising thing that people would send to a friend, not about a broad subject.${f ? `\nThe format is "${f.label}": ${f.hint}. Examples of the tone: ${f.ideas.join('; ')}.` : ''} No emoji, no em dashes.\n${plain ? `Answer with the ${n} topics only, one per line, without numbers.` : '"hook" is the first sentence of the video.\nAnswer with JSON only: {"ideas":[{"title":string,"hook":string}]}'}\n\nThe channel:\n${channel}\n\nAlready made, do not repeat:\n${avoid.slice(0, 100).join('\n') || 'nothing yet'}`; };
-export const postPrompt = (script: string, channel?: string) => `Write the text that goes with this short video. Plain and specific, no hype, no emoji, no em dashes.\nAnswer with JSON only: {"titles":[3 strings under 70 characters],"description":string of two or three sentences,"tags":[5 to 10 strings without #]}\n${channel ? `\nThe channel:\n${channel}\n` : ''}\nThe script:\n${script}`;
+export const ideasPrompt = (channel: string, n: number, avoid: string[], format?: string, plain = false, language?: string) => { const f = formatById.get(format ?? ''); return `You plan a channel of short narrated videos. Suggest ${n} videos, each about one specific, surprising thing that people would send to a friend, not about a broad subject.${f ? `\nThe format is "${f.label}": ${f.hint}. Examples of the tone: ${f.ideas.join('; ')}.` : ''} No emoji, no em dashes.${language ? ` ${writeRule(language, 'every title and hook')}` : ''}\n${plain ? `Answer with the ${n} topics only, one per line, without numbers.` : '"hook" is the first sentence of the video.\nAnswer with JSON only: {"ideas":[{"title":string,"hook":string}]}'}\n\nThe channel:\n${channel}\n\nAlready made, do not repeat:\n${avoid.slice(0, 100).join('\n') || 'nothing yet'}`; };
+export const postPrompt = (script: string, channel?: string) => `Write the text that goes with this short video, in the language of the script. Plain and specific, no hype, no emoji, no em dashes.\nAnswer with JSON only: {"titles":[3 strings under 70 characters],"description":string of two or three sentences,"tags":[5 to 10 strings without #]}\n${channel ? `\nThe channel:\n${channel}\n` : ''}\nThe script:\n${script}`;
 
 const text = { type: 'string' }, maybe = (ids: string[]) => ({ anyOf: [{ type: 'string', enum: ids }, { type: 'null' }] });
 export function storySchema(format?: string): object {

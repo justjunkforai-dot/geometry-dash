@@ -3,7 +3,8 @@ import { ACCENTS, CAPTION_STYLES, CAPTIONS } from '../../engine/captions.ts';
 import { cardText } from '../../engine/cards.ts';
 import { layout, newFilm } from '../../engine/film.ts';
 import { plainLine, splitScript } from '../../engine/narration.ts';
-import { VOICES } from '../../engine/voice/voices.ts';
+import { guessLang, langOf, languageById, LANGUAGES, type Lang } from '../../engine/voice/languages.ts';
+import { voicesIn } from '../../engine/voice/voices.ts';
 import type { CaptionStyle, Captions, Film, Narration, Shot } from '../../engine/types.ts';
 import { drawCaptions } from '../play/captions.ts';
 import { filmAspect, shotAspect } from '../play/frame.ts';
@@ -19,6 +20,7 @@ import { problem, toast, ui, useUi } from '../state/ui.ts';
 import { lookFor } from '../story.ts';
 import { Button, Empty, seconds, Slider, Toggle } from './controls.tsx';
 import { EnergyFields } from './Formats.tsx';
+import { Picker } from './KitFields.tsx';
 import { SplitFields } from './Split.tsx';
 import { OwnVoice } from './OwnVoice.tsx';
 import { Thumb } from './Pictures.tsx';
@@ -51,6 +53,7 @@ function Lines() {
   return (
     <div className="panel-scroll lines">
       {!written && <Paste />}
+      {written && <OtherLanguage />}
       {film.shots.some((s) => s.standIn) && <FindPictures />}
       <ol>{film.shots.map((s, i) => <Line key={s.id} shot={s} index={i} on={s.id === shotId} state={stateOf(film, s, takes)} last={i === film.shots.length - 1} />)}</ol>
       {error ? <p className="warn" role="alert">{error} <button type="button" className="link" onClick={retryVoice}>Try again</button></p> : download !== null && <p className="fine" role="status">The voice is downloading, {Math.round(download * 100)}%. This happens once.</p>}
@@ -118,6 +121,13 @@ function Line({ shot, index, on, state, last }: { shot: Shot; index: number; on:
   );
 }
 
+/** A voice that reads a language it does not know sounds like nonsense, so this offers one that does. */
+function OtherLanguage() {
+  const voice = useFilm((s) => voiceOf(s.film).voice), text = useFilm((s) => s.film.shots.map((x) => x.line ?? '').join(' ')), says = useMemo(() => guessLang(text), [text]), has = langOf(voice);
+  if (!says || !has || says === has) return null; const next = voicesIn(says)[0], name = languageById.get(says)!.label;
+  return <div className="note"><p>These lines look {name}, but the voice speaks {languageById.get(has)!.label}.</p><Button onClick={() => setNarration({ voice: `local:${next.id}` })}>{`Use ${next.name}, who speaks ${name}`}</Button></div>;
+}
+
 /* ---- Voice ---- */
 
 interface Remote { id: string; name: string; hint: string }
@@ -127,22 +137,23 @@ export function useRemoteVoices(): Remote[] {
   useEffect(() => { if (!has) { remote = null; set([]); return; } let live = true; remote ??= api<{ voices: Remote[] }>('api/speech/voices').then((r) => r.voices); remote.then((v) => { if (live) set(v); }, (e) => { remote = null; problem(e); }); return () => { live = false; }; }, [has]);
   return list;
 }
-const HELLO = 'Nobody had opened this door in ninety years.';
 let sounding: AudioBufferSourceNode | null = null;
 export async function hearVoice(n: Narration) {
-  const c = await wake(), take = await sayOnce({ ...n, volume: 1 }, HELLO); try { sounding?.stop(); } catch { /* already over */ }
+  const c = await wake(), take = await sayOnce({ ...n, volume: 1 }, languageById.get(langOf(n.voice) ?? 'en')!.hello); try { sounding?.stop(); } catch { /* already over */ }
   sounding = c.createBufferSource(); sounding.buffer = take.buffer; sounding.connect(c.destination); sounding.start();
 }
 
 export function VoiceList({ value, speed, onPick }: { value: string; speed: number; onPick: (voice: string) => void }) {
-  const others = useRemoteVoices(), [busy, setBusy] = useState(''), download = useVoice((s) => s.download);
+  const others = useRemoteVoices(), [busy, setBusy] = useState(''), download = useVoice((s) => s.download), [lang, setLang] = useState<Lang>(() => langOf(value) ?? 'en');
+  useEffect(() => { const l = langOf(value); if (l) setLang(l); }, [value]);
   const hear = (voice: string) => { setBusy(voice); hearVoice({ voice, speed, volume: 1 }).catch(problem).finally(() => setBusy('')); };
   const row = (voice: string, name: string, hint: string) => (
     <li key={voice}><button type="button" aria-pressed={value === voice} onClick={() => onPick(voice)}><b>{name}</b><span>{busy === voice ? (download !== null ? `Downloading, ${Math.round(download * 100)}%` : 'Speaking') : hint}</span></button><Button kind="quiet" icon="play" aria-label={`Hear ${name}`} title="Hear it" disabled={busy !== ''} onClick={() => hear(voice)} /></li>
   );
   return (
     <div className="voices">
-      <ul>{VOICES.map((v) => row(`local:${v.id}`, v.name, `${v.accent}. ${v.hint}`))}</ul>
+      <Picker label="Language" value={lang} onChange={(v) => setLang(v as Lang)}>{LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</Picker>
+      <ul>{voicesIn(lang).map((v) => row(`local:${v.id}`, v.name, lang === 'en' ? `${v.accent}. ${v.hint}` : v.hint))}</ul>
       {others.length > 0 && <><h3 className="chart-title">ElevenLabs</h3><ul>{others.map((v) => row(`eleven:${v.id}`, v.name, v.hint))}</ul></>}
       <ul><li><button type="button" aria-pressed={value === SILENT} onClick={() => onPick(SILENT)}><b>No voice</b><span>Captions only, at reading pace</span></button></li></ul>
     </div>

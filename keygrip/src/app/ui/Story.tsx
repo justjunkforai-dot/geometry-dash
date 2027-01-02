@@ -1,3 +1,4 @@
+import { writeIn } from '../../engine/voice/languages.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { formatById } from '../../engine/formats.ts';
 import { splitScript } from '../../engine/narration.ts';
@@ -19,7 +20,7 @@ export function StoryMaker({ pictures, picks, onMake }: { pictures: string[]; /*
   const [channel, setChannel] = useState(''), [own, setOwn] = useState<Kit>(() => fullKit(prefs.get<Partial<Kit>>('kit', { format: 'what-if' }))), [run, setRun] = useState<{ stop: AbortController; step: Step | null } | null>(null);
   useEffect(() => () => run?.stop.abort(), []); // eslint-disable-line
   const chosen = channels.find((c) => c.id === channel), kit = chosen?.kit ?? own, set = (k: Kit) => { setOwn(k); prefs.set('kit', k); }, format = formatById.get(kit.format ?? ''), lines = useMemo(() => splitScript(script, format?.most), [script, format]), from = sourceOf(kit), chat = how === 'topic' && who?.id === 'chat';
-  const brief = { topic: (how === 'topic' ? topic : script).trim(), verbatim: how === 'script', seconds: kit.seconds, channel: chosen?.about || undefined, format: kit.format ?? undefined }, ready = chat ? !!pasted : !!brief.topic && (how === 'script' || !!who);
+  const brief = { topic: (how === 'topic' ? topic : script).trim(), verbatim: how === 'script', seconds: kit.seconds, channel: chosen?.about || undefined, format: kit.format ?? undefined, language: writeIn(how === 'topic' ? topic : script, kit.narration.voice) }, ready = chat ? !!pasted : !!brief.topic && (how === 'script' || !!who);
   const go = async () => {
     const stop = new AbortController(); setRun({ stop, step: null });
     try {

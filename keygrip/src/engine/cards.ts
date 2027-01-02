@@ -1,3 +1,4 @@
+import { TALL } from './voice/languages.ts';
 import { createRig, rotate } from './moves/rig.ts';
 import type { Scene } from './scene.ts';
 import type { Shot, Title } from './types.ts';
@@ -18,8 +19,8 @@ export interface Stack { lines: { text: string; px: number; w: number; /** Middl
 /** Sets every line as wide as the block, like a poster: short lines become enormous. */
 export function stackOf(text: string, w: number, h: number, size: number, measure: (line: string) => number = em): Stack {
   const short = Math.sqrt(w * h) * 0.75, wide = Math.min(w * 0.92, short * 0.84 * size), most = short * 0.56 * size, lines = text.split('\n').map((t) => { const e = Math.max(0.2, measure(t)), px = Math.min(most, wide / e); return { text: t, px, w: px * e, y: 0 }; });
-  // Capitals are 0.69 of the size high; the gap follows the smaller neighbour.
-  const caps = (px: number) => px * 0.69, gaps = lines.map((l, i) => (i ? Math.min(l.px, lines[i - 1].px) * 0.13 : 0)), tall = lines.reduce((n, l, i) => n + caps(l.px) + gaps[i], 0), k = Math.min(1, (h * 0.5) / tall); let y = (-tall * k) / 2;
+  // Capitals are 0.69 of the size high; the gap follows the smaller neighbour. Devanagari reaches higher and lower.
+  const high = TALL.test(text), caps = (px: number) => px * (high ? 0.98 : 0.69), gaps = lines.map((l, i) => (i ? Math.min(l.px, lines[i - 1].px) * 0.13 : 0)), tall = lines.reduce((n, l, i) => n + caps(l.px) + gaps[i], 0), k = Math.min(1, (h * 0.5) / tall); let y = (-tall * k) / 2;
   for (const [i, l] of lines.entries()) { l.px *= k; l.w *= k; y += gaps[i] * k; l.y = y + caps(l.px) / 2; y += caps(l.px); }
   return { lines, w: Math.max(...lines.map((l) => l.w)), h: tall * k };
 }

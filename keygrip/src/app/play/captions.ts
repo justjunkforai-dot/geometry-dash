@@ -2,10 +2,11 @@ import { chunkAt, captionTrack, type CaptionWord, type Chunk } from '../../engin
 import type { layout } from '../../engine/film.ts';
 import { clamp } from '../../engine/math.ts';
 import type { Captions, CaptionStyle, Film } from '../../engine/types.ts';
+import { TALL } from '../../engine/voice/languages.ts';
 import { timingFor, useVoice } from './voice.ts';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-const SANS = '"Archivo Variable", "Archivo", "Helvetica Neue", Arial, sans-serif', SERIF = '"Newsreader Variable", "Newsreader", Georgia, serif';
+const SANS = '"Archivo Variable", "Archivo", "Noto Sans Devanagari Variable", "Helvetica Neue", Arial, sans-serif', SERIF = '"Newsreader Variable", "Newsreader", "Noto Sans Devanagari Variable", Georgia, serif';
 interface Face { font: (px: number, strong: boolean) => string; size: number; track: number; lead: number; lines: number; upper: boolean; gap: number }
 const FACE: Record<CaptionStyle, Face> = {
   punch: { font: (px) => `900 semi-condensed ${px}px ${SANS}`, size: 0.142, track: -0.012, lead: 0.98, lines: 2, upper: true, gap: 0.33 },
@@ -17,6 +18,8 @@ const FACE: Record<CaptionStyle, Face> = {
 };
 export const CAPTION_FONTS = Object.values(FACE).flatMap((f) => [f.font(40, false), f.font(40, true)]);
 
+/** Letters are measured again when another font has arrived. */
+let arrived = 0; export const fontsSeen = () => arrived; export const fontCame = () => { arrived++; };
 interface Word extends CaptionWord { shown: string; x: number; y: number; w: number }
 interface Set { words: Word[]; px: number; w: number; h: number; lines: { from: number; to: number; w: number }[] }
 
@@ -31,9 +34,9 @@ const sets = new WeakMap<Chunk, { key: string; set: Set }>();
 
 function setType(g: Ctx, face: Face, px: number, strong = false) { g.font = face.font(px, strong); if ('letterSpacing' in g) (g as { letterSpacing: string }).letterSpacing = `${(face.track * px).toFixed(2)}px`; }
 function compose(g: Ctx, chunk: Chunk, c: Captions, w: number, h: number): Set {
-  const key = `${c.style}|${c.size}|${w}x${h}`, had = sets.get(chunk);
+  const key = `${c.style}|${c.size}|${w}x${h}|${fontsSeen()}`, had = sets.get(chunk);
   if (had?.key === key) return had.set;
-  const face = FACE[c.style], most = w * (w / h < 0.8 ? 0.84 : 0.72); let px = face.size * c.size * Math.sqrt(w * h) * 0.75, set: Set;
+  const base = FACE[c.style], high = chunk.words.some((q) => TALL.test(q.text)), face = high ? { ...base, lead: Math.max(1.32, base.lead * 1.12), track: 0 } : base, most = w * (w / h < 0.8 ? 0.84 : 0.72); let px = face.size * c.size * Math.sqrt(w * h) * 0.75, set: Set;
   for (let tries = 0; ; tries++) {
     const gap = px * face.gap, words: Word[] = chunk.words.map((q) => { const shown = show(q.text, c.style, face.upper); setType(g, face, px, q.strong); return { ...q, shown, x: 0, y: 0, w: g.measureText(shown).width }; });
     const total = words.reduce((a, q) => a + q.w, 0) + gap * (words.length - 1), rows = Math.min(face.lines, Math.max(1, Math.ceil(total / most))), lines: Set['lines'] = [];
@@ -53,7 +56,7 @@ function compose(g: Ctx, chunk: Chunk, c: Captions, w: number, h: number): Set {
 }
 function show(text: string, style: CaptionStyle, upper: boolean): string {
   // Big captions read better without the small marks; questions and shouts keep theirs.
-  let s = style === 'quiet' || style === 'karaoke' ? text : text.replace(/^["'“”‘(]+|["”)]+$/g, '').replace(/[.,;:…]+$/g, '').replace(/^[–—-]+|[–—]+$/g, '');
+  let s = style === 'quiet' || style === 'karaoke' ? text : text.replace(/^["'“”‘(]+|["”)]+$/g, '').replace(/[.,;:…।]+$/g, '').replace(/^[–—-]+|[–—]+$/g, '');
   if (!s) s = text; return upper ? s.toLocaleUpperCase() : s;
 }
 

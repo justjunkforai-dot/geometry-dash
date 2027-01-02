@@ -7,6 +7,7 @@ import { captionRest, SPLIT } from '../../engine/split.ts';
 import type { Captions, Edit, Film, Narration, Overlay, Shot, Split, Title } from '../../engine/types.ts';
 import { filmAspect } from '../play/frame.ts';
 import { isOwn, NARRATION, timingFor, voiceOf } from '../play/voice.ts';
+import { voiceFor } from '../../engine/voice/voices.ts';
 import { prefs } from './db.ts';
 import { edit, patchShot, select, UNAIMED, useFilm, withMove } from './film.ts';
 import { ui } from './ui.ts';
@@ -75,7 +76,8 @@ export function layScript(text: string, from?: string) {
       else if (i < shots.length) shots.splice(i, 0, { ...sibling(shots[i - 1], n), line });
       else shots.push({ ...sibling(f.shots[i % base], n), line });
     });
-    return voiced({ ...f, shots });
+    // A script in another language gets a voice that speaks it, unless there were lines before.
+    const next = voiced({ ...f, shots }), voice = f.shots.some((s) => s.line) ? voiceOf(next).voice : voiceFor(voiceOf(next).voice, text); return { ...next, narration: { ...voiceOf(next), voice } };
   });
   ui({ panel: 'script', script: 'lines', loop: 'film' });
 }

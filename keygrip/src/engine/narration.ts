@@ -19,7 +19,7 @@ export function strongWords(line: string): boolean[] {
 /** Word times for a line nobody has spoken yet, so captions and lengths are right from the first moment. */
 export function estimate(text: string, speed = 1): Timing {
   const words = wordsOf(text); if (!words.length) return { duration: 0, words: [] };
-  const weight = words.map((w) => w.replace(/[^\p{L}\p{N}]/gu, '').length + 1.6), pause = words.map((w, i): number => (i === words.length - 1 ? 0 : /[.!?…]["')]*$/.test(w) ? 5 : /[,;:]["')]*$/.test(w) ? 2.5 : 0));
+  const weight = words.map((w) => w.replace(/[^\p{L}\p{N}]/gu, '').length + 1.6), pause = words.map((w, i): number => (i === words.length - 1 ? 0 : /[.!?…।]["')]*$/.test(w) ? 5 : /[,;:]["')]*$/.test(w) ? 2.5 : 0));
   const total = weight.reduce((a, b) => a + b, 0) + pause.reduce((a, b) => a + b, 0), duration = guess(text, speed), k = duration / total; let at = 0;
   return { duration, words: words.map((t, i) => { const w = { text: t, at, end: at + weight[i] * k }; at = w.end + pause[i] * k; return w; }) };
 }
@@ -55,11 +55,11 @@ export function splitScript(text: string, most = 17): string[] {
   for (const block of text.replace(/\r/g, '').split(/\n+/)) {
     const line = block.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim();
     if (!line) continue;
-    const sentences = line.match(/(?:\b(?:[A-Z]|Mr|Mrs|Ms|Dr|St|vs|No|Prof|etc|e\.g|i\.e)\.|\d\.\d|[^.!?…])+(?:[.!?…]+["'”’)]*|$)/g)?.map((s) => s.trim()).filter(Boolean) ?? [line];
+    const sentences = line.match(/(?:\b(?:[A-Z]|Mr|Mrs|Ms|Dr|St|vs|No|Prof|etc|e\.g|i\.e)\.|\d\.\d|[^.!?…।])+(?:[.!?…।]+["'”’)]*|$)/g)?.map((s) => s.trim()).filter(Boolean) ?? [line];
     for (const s of sentences) out.push(...clauses(wordsOf(s), most));
   }
   // A stray word or two belongs to the sentence before it.
-  return out.reduce<string[]>((a, s) => { const last = a[a.length - 1]; if (last && wordsOf(s).length < 3 && wordsOf(last).length + wordsOf(s).length <= most && !/[.!?…]["'”’)]*$/.test(last)) a[a.length - 1] = `${last} ${s}`; else a.push(s); return a; }, []);
+  return out.reduce<string[]>((a, s) => { const last = a[a.length - 1]; if (last && wordsOf(s).length < 3 && wordsOf(last).length + wordsOf(s).length <= most && !/[.!?…।]["'”’)]*$/.test(last)) a[a.length - 1] = `${last} ${s}`; else a.push(s); return a; }, []);
 }
 function clauses(words: string[], most: number): string[] {
   if (words.length <= most) return [words.join(' ')];

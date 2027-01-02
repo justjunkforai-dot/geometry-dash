@@ -22,7 +22,7 @@ describe('what is said for what is written', () => {
 
 describe('which sound belongs to which word', () => {
   it.each(['In 1977, NASA launched a message to strangers, and nobody knows who will find it.', 'The cost of the whole thing? $5 million, or 3.5% of it.', "You've never seen one of these. Nobody has.", 'It was a kind of a trap: and it worked!'])('%s', async (text) => {
-    const words = wordsOf(text), { sounds, owner } = await read(words, say, false);
+    const words = wordsOf(text), { sounds, owner } = await read(words, say, 'american');
     const seen = [...owner].filter((o) => o >= 0);
     expect(new Set(seen).size).toBe(words.length);
     // Words come in order: time never runs backwards in a caption.

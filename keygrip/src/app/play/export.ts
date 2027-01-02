@@ -9,7 +9,7 @@ import { drawFilm, filmAspect, QUALITY, shotAspect } from './frame.ts';
 import { splitShot, splitTime } from './split.ts';
 import { mixFilm } from './sound.ts';
 import { suspend } from './player.ts';
-import { fontReady } from './titles.ts';
+import { fontReady, textOf } from './titles.ts';
 import { speakFilm } from './voice.ts';
 
 export type Size = 720 | 1080 | 1440 | 2160;
@@ -37,7 +37,7 @@ export async function exportFilm(o: ExportJob): Promise<EncodeResult> {
     const aspect = filmAspect(film);
     for (const [i, source] of sources.entries()) { o.signal.throwIfAborted(); holdScenes(sources.slice(i, i + 2)); if (sources[i + 1]) ensure(sources[i + 1]).catch(() => {}); await ensure(source); film = aimed(film, peek, shotAspect(film)); }
     const lay = layout(film), near = (time: number) => [...new Set(lay.placed.filter((p) => !p.shot.clip && p.end > time - 0.2 && p.start < time + 2).map((p) => p.shot.source))];
-    await fontReady();
+    await fontReady(textOf(film));
     const beside = splitShot(film.split); clips = await exactClips(beside ? [...film.shots, beside] : film.shots);
     const reader = clips;
     o.onStage('Mixing sound');

@@ -1,4 +1,5 @@
 /** Stories by a large model: everything in one answer, and one more round when something is wrong with it. */
+import { writeRule } from '../../src/engine/voice/languages.ts';
 import { z } from 'zod';
 import { LOOKS } from '../../src/engine/looks/catalog.ts';
 import { SCORES } from '../../src/engine/sound/score.ts';
@@ -104,6 +105,7 @@ export async function fullStory(ask: Ask, brief: StoryBrief, rules: Rules, signa
     channel ? `<channel>\n${channel}\n</channel>` : '', tone ? `<tone>\n${tone}\n</tone>` : '',
     verbatim ? `Split this script of ${words} words into lines without changing it, and film it.`
       : `Length: ${seconds} seconds when spoken. That is about ${rules.words} words in total, in about ${rules.lines} lines.`,
+    writeRule(brief.language, verbatim ? 'the title, the cards and the post' : 'the title, every line, the cards and the post', ' Pictures and search words stay in English.'),
     menu('moves', rules.moves), menu('effects', rules.effects), menu('looks', LOOKS), menu('music', SCORES),
   ].filter(Boolean).join('\n\n');
   const question = {

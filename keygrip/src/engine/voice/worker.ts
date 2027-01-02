@@ -1,6 +1,8 @@
 import * as ort from 'onnxruntime-web/wasm';
 import { phonemize } from 'phonemizer';
 import type { SpokenWord } from '../types.ts';
+import { otherLanguages } from './espeak.ts';
+import { langOf, languageById } from './languages.ts';
 import { breaths, read, SOUNDS, wordsOf } from './text.ts';
 
 export interface SpeakRequest { id: number; base: string; text: string; voice: string; speed: number }
@@ -60,12 +62,18 @@ function style(base: string, id: string): Promise<Float32Array> {
   return v;
 }
 
+let others: ReturnType<typeof otherLanguages> | null = null;
+/** How English is pronounced comes with the app; the other languages are fetched once. */
+async function pronounce(base: string, voice: string): Promise<(t: string) => Promise<string>> {
+  const lang = langOf(`local:${voice}`)!; if (lang === 'en') return async (t) => (await phonemize(t, voice.startsWith('b') ? 'en' : 'en-us')).join(' ');
+  others ??= (async () => { const res = await fetch(new URL('voices/sounds.bin', base)); if (!res.ok) throw new Error(`The pronunciation could not be loaded (${res.status}). Try again.`); return otherLanguages(await res.arrayBuffer()); })(); others.catch(() => { others = null; });
+  const say = await others, { sounds } = languageById.get(lang)!; return async (t) => say(t, sounds);
+}
 async function speak(r: SpeakRequest): Promise<{ pcm: Int16Array<ArrayBuffer>; words: SpokenWord[] }> {
-  const british = r.voice.startsWith('b'), [net, table] = await Promise.all([model(r.base), style(r.base, r.voice)]);
-  const say = async (t: string) => (await phonemize(t, british ? 'en' : 'en-us')).join(' ');
+  const how = langOf(`local:${r.voice}`) !== 'en' ? 'other' : r.voice.startsWith('b') ? 'british' : 'american', [net, table, say] = await Promise.all([model(r.base), style(r.base, r.voice), pronounce(r.base, r.voice)]);
   const waves: Float32Array[] = [], words: SpokenWord[] = []; let clock = 0;
   for (const chunk of breaths(wordsOf(r.text))) {
-    const { sounds, owner } = await read(chunk, say, british), chars = [...sounds].slice(0, 508);
+    const { sounds, owner } = await read(chunk, say, how), chars = [...sounds].slice(0, 508);
     if (!chars.length) continue;
     const ids = BigInt64Array.from([0, ...chars.map((c) => SOUNDS[c]), 0].map(BigInt)), n = Math.min(chars.length, 509) * 256;
     const out = await net.run({ input_ids: new ort.Tensor('int64', ids, [1, ids.length]), style: new ort.Tensor('float32', table.slice(n, n + 256), [1, 256]), speed: new ort.Tensor('float32', [r.speed], [1]) });

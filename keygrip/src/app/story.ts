@@ -17,6 +17,8 @@ import { withMove } from './state/film.ts';
 import { api, assetOf, useLibrary } from './state/library.ts';
 import { SAMPLES, SHELF } from './state/samples.ts';
 import { canSearch, searchStock, SOURCES, takeStock, type Kind } from './state/stock.ts';
+import { writeIn, type Lang } from '../engine/voice/languages.ts';
+import { voiceFor } from '../engine/voice/voices.ts';
 import { captionRest, pickLoop, sharedAspect, SPLIT } from '../engine/split.ts';
 import { shotFrom } from './ui/Pictures.tsx';
 import { useDraft } from './views/draft.ts';
@@ -62,9 +64,9 @@ async function written(brief: StoryBrief, signal?: AbortSignal, who?: Writer, on
   const { system, prompt } = storyPrompt([brief], w === 'chrome');
   return readStory(await ask(w, system, prompt, storySchema(brief.format), signal, onDownload), brief);
 }
-export async function suggestIdeas(channel: string, count: number, avoid: string[], format: string | null, signal?: AbortSignal): Promise<Idea[]> {
+export async function suggestIdeas(channel: string, count: number, avoid: string[], format: string | null, language?: Lang, signal?: AbortSignal): Promise<Idea[]> {
   const w = (await automatic())?.id; if (!w) throw nobody();
-  const r = (w === 'claude' || w === 'local' ? await api('api/story/ideas', { json: { channel, count, avoid: avoid.slice(0, 100), format: format ?? undefined }, signal }) : await ask(w, 'You plan videos.', ideasPrompt(channel, count, avoid, format ?? undefined), IDEAS_SCHEMA, signal)) as { ideas?: Partial<Idea>[] };
+  const r = (w === 'claude' || w === 'local' ? await api('api/story/ideas', { json: { channel, count, avoid: avoid.slice(0, 100), format: format ?? undefined, language }, signal }) : await ask(w, 'You plan videos.', ideasPrompt(channel, count, avoid, format ?? undefined, false, language), IDEAS_SCHEMA, signal)) as { ideas?: Partial<Idea>[] };
   const str = (v: unknown, most: number) => (typeof v === 'string' ? v.trim().slice(0, most) : '');
   return (r?.ideas ?? []).map((i) => ({ title: str(i?.title, 120), hook: str(i?.hook, 240) })).filter((i) => i.title).slice(0, count);
 }
@@ -163,7 +165,7 @@ export async function buildStory(story: Story, sources: string[], kit: Kit, chan
   // Every film of a channel starts somewhere else in its loop or its clip, so that no two open alike.
   const beside = kit.split ? { ...SPLIT, with: pickLoop(kit.split, Math.random()), from: 0 } : undefined, clip = beside && assetOf(beside.with); if (beside) beside.from = Math.round(Math.random() * (clip ? Math.max(0, clip.duration - 60) : 40) * 10) / 10;
   return settled({
-    ...film, shape: kit.shape, fps: 30, shots, channel, narration: { ...kit.narration }, captions: { ...kit.captions, y: Math.abs(put - rest) < 0.015 ? captionRest(beside, aspect) : put }, split: beside, edit: { ...kit.edit }, overlay: kit.overlay.handle || kit.overlay.bar ? { ...kit.overlay } : undefined,
+    ...film, shape: kit.shape, fps: 30, shots, channel, narration: { ...kit.narration, voice: voiceFor(kit.narration.voice, story.lines.map((l) => l.say).join(' ')) }, captions: { ...kit.captions, y: Math.abs(put - rest) < 0.015 ? captionRest(beside, aspect) : put }, split: beside, edit: { ...kit.edit }, overlay: kit.overlay.handle || kit.overlay.bar ? { ...kit.overlay } : undefined,
     music: score ? { file: `score:${score.id}`, name: score.label, offset: 0, volume: kit.musicVolume } : null, post: story.post,
   });
 }
@@ -181,7 +183,7 @@ export async function lookFor(shots: Shot[], aspect: number, onEach: (done: numb
 export type Step = { at: 'writing'; download?: number } | { at: 'pictures'; done: number; total: number } | { at: 'cutting' };
 export async function makeStory(o: { brief: StoryBrief; kit: Kit; mine: string[]; /** A plan that is already written. */ story?: Story; writer?: Writer; channel?: string; onStep?: (s: Step) => void; signal?: AbortSignal }): Promise<{ film: Film; missing: number; why: string }> {
   o.onStep?.({ at: 'writing' });
-  const story = o.story ?? (await writeStory({ ...o.brief, format: o.kit.format ?? undefined }, o.signal, o.writer, (download) => o.onStep?.({ at: 'writing', download }))), { sources, missing, why } = await picturesFor(story, o.kit, o.mine, (done, total) => o.onStep?.({ at: 'pictures', done, total }), o.signal);
+  const story = o.story ?? (await writeStory({ ...o.brief, format: o.kit.format ?? undefined, language: o.brief.language ?? writeIn(o.brief.topic, o.kit.narration.voice) }, o.signal, o.writer, (download) => o.onStep?.({ at: 'writing', download }))), { sources, missing, why } = await picturesFor(story, o.kit, o.mine, (done, total) => o.onStep?.({ at: 'pictures', done, total }), o.signal);
   o.onStep?.({ at: 'cutting' });
   const film = await buildStory(story, sources, o.kit, o.channel); return { film: { ...film, shots: film.shots.map((s, i) => (missing.includes(i) ? { ...s, standIn: true } : s)) }, missing: missing.length, why };
 }

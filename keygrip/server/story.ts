@@ -1,4 +1,5 @@
 /** The story writer: a topic becomes a narrated short with a picture for every line, and a post to publish it with. */
+import { writeRule } from '../src/engine/voice/languages.ts';
 import { z } from 'zod';
 import { formatById } from '../src/engine/formats.ts';
 import type { Idea, Post, Story, StoryBrief } from '../src/engine/types.ts';
@@ -15,17 +16,18 @@ export { ownWords } from './story/rules.ts';
 const MAX_SCRIPT = 600;
 
 const channel = z.string().trim().max(1000, 'Describe the channel in under 1000 characters.').optional();
+const language = z.enum(['en', 'hi', 'es', 'fr', 'it', 'pt']).optional();
 const format = z.string().trim().max(40).nullish().transform((id) => id || undefined);
 export const StoryBody = z.object({
   topic: z.string('Write what the video is about first.').trim().min(1, 'Write what the video is about first.').max(8000, 'Shorten the text to under 8000 characters.'),
   verbatim: z.boolean().optional(),
   seconds: z.number().min(5, 'A story needs at least 5 seconds.').max(240, 'A story can run up to 240 seconds.'),
-  channel, tone: z.string().trim().max(300, 'Describe the tone in under 300 characters.').optional(), format,
+  channel, tone: z.string().trim().max(300, 'Describe the tone in under 300 characters.').optional(), format, language,
 }) satisfies z.ZodType<StoryBrief>;
 export const IdeasBody = z.object({
   channel: z.string('Describe the channel first.').trim().min(1, 'Describe the channel first.').max(1000, 'Describe the channel in under 1000 characters.'),
   count: z.number().int().min(1).max(20, 'Ask for up to 20 ideas at a time.').default(8),
-  avoid: z.array(z.string().max(300)).max(300).default([]), format,
+  avoid: z.array(z.string().max(300)).max(300).default([]), format, language,
 });
 export const PostBody = z.object({ script: z.string('There is no script yet.').trim().min(1, 'There is no script yet.').max(12_000, 'Shorten the script to under 12000 characters.'), channel });
 
@@ -64,7 +66,7 @@ export function createWriter(pick: PickWriter, note: (text: string) => void = ()
       return small ? smallStory(ask, brief, rules, signal, note) : fullStory(ask, brief, rules, signal);
     },
 
-    async ideas({ channel, count, avoid, format: id }: z.infer<typeof IdeasBody>, signal: AbortSignal): Promise<{ ideas: Idea[] }> {
+    async ideas({ channel, count, avoid, format: id, language }: z.infer<typeof IdeasBody>, signal: AbortSignal): Promise<{ ideas: Idea[] }> {
       const format = id ? formatById.get(id) : undefined;
       if (id && !format) throw new Problem(400, `There is no kind of video called "${id}".`);
       const { ask, small } = await pick();
@@ -72,7 +74,7 @@ export function createWriter(pick: PickWriter, note: (text: string) => void = ()
       const brief = [
         `<channel>\n${channel}\n</channel>`, known ? `<avoid>\n${known}\n</avoid>` : '',
         format ? `<format>\nAll ideas are for videos of the kind "${format.label}": ${format.hint}. The tone, in examples that must not be used themselves:\n${format.ideas.map((idea) => `- ${idea}`).join('\n')}\nHow such a video is written: ${format.write}\n</format>` : '',
-        `Give ${count} ${count === 1 ? 'idea' : 'ideas'}.`,
+        `Give ${count} ${count === 1 ? 'idea' : 'ideas'}.`, writeRule(language, 'every title and hook'),
       ].filter(Boolean).join('\n\n');
       const key = (title: string) => wordsOf(title).map(bare).join(' '), seen = new Set([...avoid, ...(format?.ideas ?? [])].map(key));
       const list = z.array(z.object({ title: z.string(), hook: z.string() }));

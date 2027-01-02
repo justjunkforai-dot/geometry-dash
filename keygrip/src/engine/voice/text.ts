@@ -47,6 +47,11 @@ export function spokenForms(words: string[]): string[] {
   return out;
 }
 
+/** Other languages bring their own rules for numbers and short forms. Only signs the voices do not know are changed. */
+const plainForms = (words: string[]): string[] => words.map((w) => w.replace(/[‘’]/g, "'").replace(/[“”„«»]/g, '"').replace(/…/g, '...').replace(/[¿¡]/g, '').replace(/[।॥]/g, '.').replace(/^[-–—]+$/, ',').replace(/[–—]/g, ', ')
+  // Nineteen hundred ninety-five, as years are said in Hindi.
+  .replace(/^(1[1-9])(\d\d)(?![\d,.]\d|\d)/, (all, a, b) => (/[\u0900-\u097f]/.test(words.join('')) ? `${a} सौ${b === '00' ? '' : ` ${+b}`}` : all)));
+
 const MARKS = /[;:,.!?"()]+/g;
 /** Everything the model has a sound for. Other characters are dropped. */
 export const SOUNDS: Record<string, number> = { $: 0, ';': 1, ':': 2, ',': 3, '.': 4, '!': 5, '?': 6, '—': 9, '…': 10, '"': 11, '(': 12, ')': 13, '“': 14, '”': 15, ' ': 16, '\u0303': 17, ʣ: 18, ʥ: 19, ʦ: 20, ʨ: 21, ᵝ: 22, ꭧ: 23, A: 24, I: 25, O: 31, Q: 33, S: 35, T: 36, W: 39, Y: 41, ᵊ: 42, a: 43, b: 44, c: 45, d: 46, e: 47, f: 48, h: 50, i: 51, j: 52, k: 53, l: 54, m: 55, n: 56, o: 57, p: 58, q: 59, r: 60, s: 61, t: 62, u: 63, v: 64, w: 65, x: 66, y: 67, z: 68, ɑ: 69, ɐ: 70, ɒ: 71, æ: 72, β: 75, ɔ: 76, ɕ: 77, ç: 78, ɖ: 80, ð: 81, ʤ: 82, ə: 83, ɚ: 85, ɛ: 86, ɜ: 87, ɟ: 90, ɡ: 92, ɥ: 99, ɨ: 101, ɪ: 102, ʝ: 103, ɯ: 110, ɰ: 111, ŋ: 112, ɳ: 113, ɲ: 114, ɴ: 115, ø: 116, ɸ: 118, θ: 119, œ: 120, ɹ: 123, ɾ: 125, ɻ: 126, ʁ: 128, ɽ: 129, ʂ: 130, ʃ: 131, ʈ: 132, ʧ: 133, ʊ: 135, ʋ: 136, ʌ: 138, ɣ: 139, ɤ: 140, χ: 142, ʎ: 143, ʒ: 147, ʔ: 148, ˈ: 156, ˌ: 157, ː: 158, ʰ: 162, ʲ: 164, '↓': 169, '→': 171, '↗': 172, '↘': 173, ᵻ: 177 };
@@ -61,8 +66,8 @@ const tidy = (p: string, british: boolean) => {
 export interface Read { /** What the model reads. */ sounds: string; /** For every character of `sounds`, which written word it belongs to, or -1. */ owner: Int16Array }
 
 /** Turns written words into sounds, and keeps track of which sound belongs to which word. */
-export async function read(words: string[], phonemize: Phonemizer, british: boolean): Promise<Read> {
-  const forms = spokenForms(words), text = forms.join(' ').replace(/\.{3,}/g, '…').replace(/\s+/g, ' ').trim();
+export async function read(words: string[], phonemize: Phonemizer, how: 'american' | 'british' | 'other'): Promise<Read> {
+  const other = how === 'other', clean = (p: string) => (other ? [...p.replace(/g/g, 'ɡ')].filter((c) => c in SOUNDS && c !== '$').join('') : tidy(p, how === 'british')), forms = other ? plainForms(words) : spokenForms(words), text = forms.join(' ').replace(/\.{3,}/g, '…').replace(/\s+/g, ' ').trim();
   // The voice needs whole phrases for its rhythm; punctuation goes through untouched.
   const parts: string[] = []; let at = 0;
   for (const m of text.matchAll(/\s*[;:,.!?"()…]+\s*/g)) {
@@ -71,13 +76,13 @@ export async function read(words: string[], phonemize: Phonemizer, british: bool
     parts.push(m[0]); at = m.index + m[0].length;
   }
   if (text.slice(at).trim()) parts.push(await phonemize(text.slice(at).trim()));
-  const sounds = tidy(parts.join(''), british).trim();
+  const sounds = clean(parts.join('')).trim();
   const single: string[] = [];
-  for (const f of forms) single.push(tidy((await phonemize(f.replace(MARKS, ' ').replace(/\s+/g, ' ').trim() || ' ')), british));
+  for (const f of forms) { const bare = f.replace(MARKS, ' ').replace(/\s+/g, ' ').trim(); single.push(other && !bare ? '' : clean(await phonemize(bare || ' '))); }
   return { sounds, owner: align(sounds, single) };
 }
 
-const SKIP = /[ˈˌː ;:,.!?"()“”…—\u0303]/, VOWEL = /[aeiouɑɐɒæɔəɚɛɜɪʊʌᵻᵊɨ]/;
+const SKIP = /[ˈˌː ;:,.!?"()“”…—\u0303]/, VOWEL = /[aeiouyøœɑɐɒæɔəɚɛɜɪʊʌᵻᵊɨɯAIOQWY]/;
 /** Lines the full reading up with the words read one by one; connected speech changes sounds, so this is an edit distance. */
 export function align(sounds: string, single: string[]): Int16Array {
   const all = [...sounds], a: number[] = [], b: string[] = [], word: number[] = [], owner = new Int16Array(all.length).fill(-1);
@@ -106,11 +111,12 @@ export function breaths(words: string[], most = 42): string[][] {
   words.forEach((w, i) => {
     const cur = out[out.length - 1]; cur.push(w);
     const left = words.length - i - 1;
-    if (left && ((/[.!?…]["')]*$/.test(w) && cur.length >= most / 3 && left > 3) || (/[,;:]["')]*$/.test(w) && cur.length >= most * 0.7) || cur.length >= most)) out.push([]);
+    if (left && ((/[.!?…।]["')]*$/.test(w) && cur.length >= most / 3 && left > 3) || (/[,;:]["')]*$/.test(w) && cur.length >= most * 0.7) || cur.length >= most)) out.push([]);
   });
   return out.filter((c) => c.length);
 }
 /** Written words, the way captions show them. */
-export const wordsOf = (text: string) => text.trim().split(/\s+/).filter(Boolean);
+/* French puts a space before ? and inside « ». Such a sign still belongs to its word, so that space becomes one that does not break. */
+export const wordsOf = (text: string) => text.replace(/\u00a0/g, ' ').trim().replace(/\s+(?=[?!:;»%]+(?:\s|$))/g, '\u00a0').replace(/«\s+/g, '«\u00a0').split(/[^\S\u00a0]+/).filter(Boolean);
 /** About how long a line takes to say, before it has been spoken. */
-export const guess = (text: string, speed = 1) => Math.max(0.6, (text.replace(/\s+/g, ' ').trim().length / 15.5 + (text.match(/[.,;:!?]/g)?.length ?? 0) * 0.16) / speed);
+export const guess = (text: string, speed = 1) => Math.max(0.6, (text.replace(/\s+/g, ' ').trim().length / 15.5 + (text.match(/[.,;:!?।]/g)?.length ?? 0) * 0.16) / speed);

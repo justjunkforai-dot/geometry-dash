@@ -297,6 +297,8 @@ export interface StoryBrief {
   /** The channel's subject, voice and audience in the user's own words. */
   channel?: string;
   tone?: string;
+  /** What the words are written in. English when it is missing. */
+  language?: 'en' | 'hi' | 'es' | 'fr' | 'it' | 'pt';
   /** The kind of video, by its id in `formats.ts`. It brings its own rules for the writing. */
   format?: string;
 }

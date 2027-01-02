@@ -1,7 +1,8 @@
-import type { Title, TitleStyle } from '../../engine/types.ts';
+import type { Film, Title, TitleStyle } from '../../engine/types.ts';
 import { stackOf } from '../../engine/cards.ts';
 import { clamp } from '../../engine/math.ts';
-import { CAPTION_FONTS } from './captions.ts';
+import { CAPTION_FONTS, fontCame } from './captions.ts';
+import { TALL } from '../../engine/voice/languages.ts';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export const TITLE_STYLES: { id: TitleStyle; label: string; hint: string }[] = [
@@ -11,7 +12,7 @@ export const TITLE_STYLES: { id: TitleStyle; label: string; hint: string }[] = [
   { id: 'stack', label: 'Stack', hint: 'Every line as wide as the rest' },
   { id: 'caption', label: 'Caption', hint: 'Subtitles on a plate' },
 ];
-const FACE = '"Archivo Variable", "Archivo", "Helvetica Neue", Arial, sans-serif';
+const FACE = '"Archivo Variable", "Archivo", "Noto Sans Devanagari Variable", "Helvetica Neue", Arial, sans-serif';
 const FONT: Record<TitleStyle, { font: (px: number) => string; track: number; lead: number; size: number }> = {
   wide: { font: (px) => `600 expanded ${px}px ${FACE}`, track: 0.02, lead: 1.1, size: 0.075 },
   plain: { font: (px) => `500 normal ${px}px ${FACE}`, track: -0.01, lead: 1.15, size: 0.06 },
@@ -31,7 +32,7 @@ export interface Box { x: number; y: number; w: number; h: number }
 
 /** Draws one title and returns where it ended up, for hit testing. */
 export function drawTitle(g: Ctx, t: Title, w: number, h: number, rise = 1, fall = 1): Box {
-  const spec = FONT[t.style], short = Math.sqrt(w * h) * 0.75, px = Math.max(6, spec.size * t.size * short), lines = t.text.split('\n'), alpha = Math.min(rise * 1.4, 1) * fall;
+  const base = FONT[t.style], spec = TALL.test(t.text) ? { ...base, lead: Math.max(1.35, base.lead), track: 0 } : base, short = Math.sqrt(w * h) * 0.75, px = Math.max(6, spec.size * t.size * short), lines = t.text.split('\n'), alpha = Math.min(rise * 1.4, 1) * fall;
   if (t.style === 'stack') return drawStack(g, t, w, h, rise, fall);
   g.save();
   g.font = spec.font(px);
@@ -106,4 +107,6 @@ export class BackTitles {
     return { canvas: this.canvas, version: this.version };
   }
 }
-export const fontReady = () => Promise.allSettled([...Object.values(FONT).map((f) => f.font(40)), ...CAPTION_FONTS].map((f) => document.fonts.load(f, 'Ag'))).then(() => {});
+/** Loads what is needed to draw a text, and letters of other scripts only when it has some. */
+export const fontReady = (text = '') => Promise.allSettled([...Object.values(FONT).map((f) => f.font(40)), ...CAPTION_FONTS].map((f) => document.fonts.load(f, TALL.test(text) ? 'Agक' : 'Ag'))).then(fontCame);
+export const textOf = (f: Film) => f.shots.map((s) => `${s.line ?? ''} ${s.titles.map((t) => t.text).join(' ')}`).join(' ');

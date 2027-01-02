@@ -2,6 +2,7 @@
  * Stories by a model on a home computer. It gets one small task at a time, with few choices and short rules: first the words, then a
  * picture for each of them, then the post. Code does everything that does not need imagination.
  */
+import { writeRule } from '../../src/engine/voice/languages.ts';
 import { z } from 'zod';
 import { LOOKS } from '../../src/engine/looks/catalog.ts';
 import { SCORES } from '../../src/engine/sound/score.ts';
@@ -85,7 +86,7 @@ type Note = (text: string) => void;
 async function words(ask: Ask, brief: StoryBrief, rules: Rules, signal: AbortSignal, note: Note): Promise<Said[]> {
   note('Writing the script');
   const shape = Lines(Math.max(1, rules.lines - 2), rules.lines + 4);
-  const length = `Write the script: ${rules.lines} lines, about ${rules.words} words in all, in the language of the topic.${rules.format ? ' The rules of the format win over all others.' : ''}`;
+  const length = `Write the script: ${rules.lines} lines, about ${rules.words} words in all, in the language of the topic.${brief.language ? ` ${writeRule(brief.language, 'every line and card')}` : ''}${rules.format ? ' The rules of the format win over all others.' : ''}`;
   const question = { system: scripter(rules), shape, signal, tooLong: 'The script grew too long to finish. Ask for a shorter video.' };
   const judge = (lines: Said[]) => { const fitted = fit(lines, rules); return { lines: fitted, faults: fitted.length ? scriptFaults(fitted.map(({ say }) => say), rules) : ['There are no lines.'] }; };
 

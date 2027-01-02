@@ -20,7 +20,7 @@ export const CAPTIONS: Captions = { on: true, style: 'punch', accent: '#ffd60a',
 /** Where the text sits when nothing was chosen: clear of the buttons in tall videos, low in wide ones. */
 export const restingHeight = (aspect: number) => (aspect < 0.8 ? 0.66 : aspect < 1.2 ? 0.78 : 0.84);
 
-const STOP = /[.!?…]["'”’)]*$/, BREATH = /[,;:–—]["'”’)]*$/;
+const STOP = /[.!?…।]["'”’)]*$/, BREATH = /[,;:–—]["'”’)]*$/;
 /** Groups words so that every group is a thought of its own and none is left with a single stray word. */
 export function chunkWords(words: CaptionWord[], most: number, chars: number): CaptionWord[][] {
   if (most === 1) return words.map((w) => [w]);
