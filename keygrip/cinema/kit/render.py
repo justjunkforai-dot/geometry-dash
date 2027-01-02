@@ -1,8 +1,8 @@
 # The whole film on one graphics card, one picture after the other. Stop it whenever you like: it goes on where it was.
-# blender -b --factory-startup -P go.py -- [--draft] [--try] [--size 1080x1920] [--samples 96] [--watts 200] [--device CPU|GPU]
+# blender -b --factory-startup -P go.py -- [--draft] [--try] [--size 1080x1920] [--samples 48] [--watts 200] [--device CPU|GPU]
 import sys, os, json, time, threading, subprocess; A = os.path.dirname(os.path.abspath(__file__)) + os.sep; sys.path.insert(0, A)
 import bpy, numpy as np
-o = dict(size='1080x1920', samples='96', watts='200', device='GPU'); a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []; trial, draft = '--try' in a, '--draft' in a
+o = dict(size='1080x1920', samples='48', watts='200', device='GPU'); a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []; trial, draft = '--try' in a, '--draft' in a
 if draft: o.update(size='540x960', samples='32')
 for i, x in enumerate(a):
     if x[:2] == '--' and x[2:] in o: o[x[2:]] = a[i + 1]
@@ -47,16 +47,18 @@ order = list(json.load(open(A + 'beats.json'))); reels = {s: None for s in order
 plan = json.load(open(A + 'plan.json'))  # {shot: [first frame, how many]}
 for s in order:
     first, n = plan[s]; all_ += n; pick = [n // 2] if trial else range(n); work += [(s, i, first + i) for i in pick if not os.path.exists(f'{OUT}{first + i:05d}.png')]
-if trial: work = [x for x in work if x[0] in ('street', 'wave', 'sure', 'snap', 'pour', 'earth')]
+# One picture stands for every kind of place, so that the test can say how long the whole film takes. The first one only warms the card up.
+KIND = {'street': ('street', 'umbrella', 'never', 'last', 'shut', 'hat', 'hiccup', 'tiny', 'idont', 'tag', 'tears', 'again'), 'who': ('rise', 'who', 'hides', 'open', 'openit', 'upside', 'waitwait'), 'sure': ('me', 'okay', 'wave', 'notfor', 'sure', 'click', 'iknow'), 'snap': ('snap', 'turn'), 'pour': ('pour', 'witness', 'bend', 'cling'), 'earth': ('earth', 'jupiter', 'sun', 'galaxy', 'nothing')}; took = {}
+if trial: work = [(s, plan[s][1] // 2, plan[s][0] + plan[s][1] // 2) for s in ('me', *KIND)]
 print(f'\n  It only rains on Rook\n  {len(work)} pictures to go, {w} x {h}. Close this window to pause. Start it again to go on.\n  The first picture can take some minutes: Blender prepares your card for it once.\n', flush=True); R = S = None; t_all, spent = time.time(), []
 for k, (shot, i, n) in enumerate(work):
     t0 = time.time(); f = f'{OUT}{n:05d}.png'
     if R is None or R.meta['id'] != shot: R = Reel(shot, A + 'reel' + os.sep); S = stage.Stage(shot, w, h, samples, o['device'])
     d = R.moment(i); S.frame(d, d['t'], R.moment(i + 1), R.long); raw = f'{OUT}now.png'; S.s.render.filepath = raw; t1 = time.time(); bpy.ops.render.render(write_still=True); t2 = time.time(); finish(raw, n, f); t3 = time.time()
-    # Gentle: after every picture the card rests for at least half as long as it worked, and longer when it runs hot.
-    rest = max(0., (t2 - t1) * .5 - (t3 - t2)) + (6. if meter.hot > 76 else 0.); time.sleep(rest if o['device'] == 'GPU' else 0); spent.append(time.time() - t0); left = (len(work) - k - 1) * float(np.median(spent[-60:])); p = peak()
+    # Gentle: after every picture the card rests for a quarter of the time it worked (half in a draft), and longer when it runs hot.
+    rest = max(0., (t2 - t1) * (.5 if draft else .25) - (t3 - t2)) + (6. if meter.hot > 76 else 0.); time.sleep(rest if o['device'] == 'GPU' else 0); spent.append(time.time() - t0); took[shot] = spent[-1]; left = (len(work) - k - 1) * float(np.median(spent[-60:])); p = peak()
     print(f'  {k + 1:4d} of {len(work)}   {shot:9s} {time.time() - t0:5.1f} s   ' + (f'card {p:.0f} W  {meter.hot:.0f} C   ' if meter.ok and p else '') + (f'about {left / 3600:.1f} h to go' if left > 5400 else f'about {left / 60:.0f} min to go'), flush=True)
-if trial: print('\n  The test pictures are in the folder "try".\n' + (f'  Your card drew at most {meter.top:.0f} W.\n' if meter.top else '')); raise SystemExit(0)
+if trial: hours = sum(took[k] * sum(plan[s][1] for s in v) for k, v in KIND.items()) / 3600; print(f'\n  THE WHOLE FILM in {w} x {h} will take about {hours:.1f} hours on this PC.\n  The test pictures are in the folder "try".\n' + (f'  Your card drew at most {meter.top:.0f} W.\n' if meter.top else '')); raise SystemExit(0)
 names = [f'{i:05d}.png' for i in range(all_)]; miss = [x for x in names if not os.path.exists(OUT + x)]
 if miss: raise SystemExit(f'STOP  {len(miss)} pictures are missing. Start it again.')
 if draft: print('  Joining the draft', flush=True); enc.join(OUT, f'{A}sound{os.sep}with-music.flac', HOME + 'DRAFT.mp4', w, h, 24, names, crf='MEDIUM'); print('\n  DONE. DRAFT.mp4 is in this folder. Send it to Claude.\n'); raise SystemExit(0)

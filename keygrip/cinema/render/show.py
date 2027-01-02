@@ -10,9 +10,9 @@ def name(word, t, step, at, wide=2.5, first=1.49, gap=.066, tall=.98):
                 if x != '#': continue
                 for deep in (0, 1, 2):
                     for up in (0,): P.append((at[0] + wide / 2 - (i * 6 + k + .5) * c, at[1] - deep * c, at[2] + ((4 - r) + up + .5) * tall / 5)); S.append(i)
-    P = np.array(P); S = np.array(S); size = np.tile((c * .985, c * .985, tall / 5 * .985), (len(P), 1)); z = lambda q: np.array([sum(fall(q, i)) for i in range(len(word))])[S]; r = np.random.default_rng(4)
+    m = len(P); P += [(x, y - 1.2 * c, z) for x, y, z in P[::3]]; S += S[:m:3]; P = np.array(P); S = np.array(S); size = np.tile((c * .985, c * .985, tall / 5 * .985), (len(P), 1)); size[m:] = (c * 1.45, c * .9, tall / 5 + c * .45); P[m:, 1] = at[1] - 3 * c; z = lambda q: np.array([sum(fall(q, i)) for i in range(len(word))])[S]; r = np.random.default_rng(4)
     if t < first - .22: return None
-    o = kit.mesh('name', P + np.stack([0 * z(t), 0 * z(t), z(t)], 1), size, .012, [kit.tinted('lacquer', .30, coat=.5)], np.zeros(len(P), int), np.clip(np.array((.20, .002, .003)) * r.normal(1, .10, (len(P), 1)), 0, 1)); v = np.empty(len(o.data.vertices) * 3, np.float32); o.data.vertices.foreach_get('co', v); v = v.reshape(-1, 3).copy(); v[:, 2] += np.repeat(z(t + step) - z(t), 24); W.moving(o, v); return o
+    o = kit.mesh('name', P + np.stack([0 * z(t), 0 * z(t), z(t)], 1), size, .012, [kit.tinted('lacquer', .30, coat=.5)], np.zeros(len(P), int), np.clip(np.where(np.arange(len(P))[:, None] < m, np.array((.52, .004, .006)) * r.normal(1, .08, (len(P), 1)), .002), 0, 1)); v = np.empty(len(o.data.vertices) * 3, np.float32); o.data.vertices.foreach_get('co', v); v = v.reshape(-1, 3).copy(); v[:, 2] += np.repeat(z(t + step) - z(t), 24); W.moving(o, v); return o
 def cobbles(at, q, step, far=7.5, high=.62, seed=2, dark=1.):
     """A wave that runs through the street and lifts every stone once. q: seconds since the blow."""
     if q < 0 or q > 1.3: return None
@@ -24,7 +24,7 @@ def hanging(hero, k, many=1700, seed=6):
     """Rain that has stopped in the air around him: fat drops, close enough to walk through."""
     g = np.random.default_rng(seed); a = g.uniform(0, 2 * math.pi, many); r = 1.5 + 6. * g.random(many) ** 1.05; P = np.stack([hero.x + np.cos(a) * r, hero.y + np.sin(a) * r, g.uniform(.1, 4.4, many)], 1); s = g.uniform(.008, .020, many) * k; L = np.zeros_like(P); L[:, 2] = s * g.uniform(.3, 1.6, many); import town; W.drops('hanging', P, P + L, s, town.water())
 def bring(shot, t, step, hero):
-    if shot == 'street': name('ROOK', t, step, (hero.x + .03, hero.y - 1.5, 1.74), 2.0)
+    if shot == 'street': name('ROOK', t, step, (hero.x + .03, hero.y - 1.5, 1.70), 1.98, tall=1.20)
     elif shot == 'snap': cobbles((hero.x, hero.y), t - .1, step, high=.42, dark=.55); t > .16 and hanging(hero, 1.)
     elif shot == 'iknow': hanging(hero, 1.)
     elif shot == 'turn': hanging(hero, 1.); cobbles((-.05, 2.75), t - 1.85, step, 6., .5)

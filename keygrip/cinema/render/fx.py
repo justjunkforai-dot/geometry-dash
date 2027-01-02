@@ -28,9 +28,13 @@ KICK = [('rise', 'me', .4), ('hides', 'okay', .5), ('wave', 'notfor', .6), ('ope
 RINGS = [('snap', .1, .36, .5, 1.), ('turn', 1.85, .66, .60, .8), ('pour', 0., .70, .55, 1.1), ('earth', .08, .60, .6, .8), ('jupiter', .04, .60, .6, .7), ('sun', .04, .60, .6, .9), ('galaxy', .04, .60, .6, 1.), ('hides', .1, .30, .5, .7), ('openit', .1, .36, .5, .9), ('shut', .52, .45, .5, .5)]
 LINES = [('openit', 0., .5, .7), ('pour', 0., .9, 1.), ('bend', 0., .5, .8), ('waitwait', 0., 1., .6), ('earth', 0., .6, 1.), ('jupiter', 0., .5, 1.), ('sun', 0., .5, 1.), ('galaxy', 0., .5, 1.), ('snap', .1, .35, .8)]
 INK = [('snap', .1, .40, .5, False), ('pour', 0., .62, .55, True)]
+LOOK = {**dict.fromkeys(('street', 'umbrella', 'never', 'last', 'shut', 'hat', 'hiccup', 'tiny', 'idont', 'tag', 'tears', 'again'), (.055, 1.22, 1.34)), **dict.fromkeys(('who', 'hides', 'openit', 'open', 'wave', 'upside', 'waitwait'), (.03, 1.30, 1.30, .74)), 'cling': (.03, 1.2, 1.2, .74), 'snap': (.022, 1.16, 1.2, .92), 'galaxy': (.02, 1.10, 1.45)}
+def grade(a, shot):
+    """Black that is black, colours that are colours: below which grey everything is black, how steep, how colourful."""
+    low, steep, colour, *light = LOOK.get(shot, (.022, 1.14, 1.16)); a = np.clip((a - low) / (1 - low), 0, 1); a = a ** (1 / light[0]) if light else a; m = a @ np.array((.25, .62, .13), np.float32); q = np.clip(m, 1e-4, 1); p = .40; v = np.where(q < p, p * (q / p) ** steep, 1 - (1 - p) * ((1 - q) / (1 - p)) ** steep); a = a * (v / q)[..., None]; m = v[..., None]; return np.clip(m + (a - m) * (1 + (colour - 1) * (1 - np.clip(m * 1.15 - .3, 0, 1))), 0, 1).astype(np.float32)
 def graphics(a, n):
     """a: the finished picture, 0..1. n: its number in the film."""
-    FILM or film(); a = a.astype(np.float32); T = n / FPS; b = T / BEAT; h, w = a.shape[:2]; at = lambda s: FILM[s] * BEAT
+    FILM or film(); a = grade(a.astype(np.float32), [s for s, b in FILM.items() if b * BEAT <= n / FPS + 1e-6][-1]); T = n / FPS; b = T / BEAT; h, w = a.shape[:2]; at = lambda s: FILM[s] * BEAT
     for s, dt, cy, cx, dark in INK:
         k = n - math.ceil((at(s) + dt) * FPS - .01)
         if k in (0, 1): return ink(a, cy, cx, n, dark if k == 0 else not dark)

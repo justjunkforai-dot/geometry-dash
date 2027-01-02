@@ -5,7 +5,7 @@ BEAT = 60 / 115.83; R = math.radians
 # around him:  beat, angle (0 in front of him, + to his left), height angle, distance, aim beside his head (x, y, z), field of view, roll, how it gets there
 # through the air:  beat, eye, aim, field of view, roll, how it gets there
 AROUND = {
-    'street': [(0, 8, 84, 8.6, (0, 0, -.5), 52, 40, 'l'), (1.15, 14, 30, 3.3, (0, 0, -.30), 48, 7, 'i'), (1.9, 12, -5, 2.7, (.0, 0, -.22), 50, -3, 'o'), (3.1, 4, -6, 3.5, (.02, 0, .22), 45, 0, 'c'), (5, -7, -5, 3.3, (.02, 0, .24), 44, 0, 'l')],
+    'street': [(0, 8, 84, 8.6, (0, 0, -.5), 52, 40, 'l'), (1.15, 14, 30, 3.3, (0, 0, -.30), 48, 7, 's'), (1.9, 12, -5, 2.7, (.0, 0, -.22), 50, -3, 'o'), (3.1, 4, -6, 3.5, (.02, 0, .22), 45, 0, 'c'), (5, -7, -5, 3.3, (.02, 0, .24), 44, 0, 'l')],
     'umbrella': [(0, 62, -14, 1.25, (.15, .1, -.55), 50, 14, 'l'), (1.1, 30, 2, 1.22, (.20, 0, -.22), 44, 3, 'o'), (3, 14, 6, 1.22, (.20, 0, .12), 38, -2, 'c')],
     'never': [(0, -62, -9, 2.1, (0, 0, .02), 44, -9, 'l'), (1.6, -18, 0, 2.0, (0, 0, .12), 38, 2, 'o'), (4, 10, 4, 1.62, (0, 0, .18), 36, 0, 'c')],
     'last': [(0, 2, 3, 2.3, (0, 0, .18), 34, 0, 'l'), (2.7, 2, 2, 1.0, (.02, 0, .18), 38, 2, 's'), (4, 3, 2, .36, (.08, 0, .20), 42, 9, 'i')],
@@ -64,7 +64,7 @@ def view(shot, t, whole, hero, base):
     if shot in AROUND: az, el, far, x, y, z, fov, roll = along(AROUND[shot], b); at = hero + Vector((x, y, z)); az, el = R(az), R(el); eye = at + far * Vector((math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el))); eye.z = max(eye.z, .10)
     elif shot in AIR: ex, ey, ez, ax, ay, a3, fov, roll = along(AIR[shot], b); eye, at = Vector((ex, ey, ez)), Vector((ax, ay, a3))
     yaw = pitch = 0.; cut, nxt = CUT.get(shot), NEXT.get(shot); fast = 0.
-    for kind, k, way in ((cut, max(0., 1 - t * 24 / 5.5) ** 2.3, -1), (nxt, max(0., 1 - (whole - t) * 24 / 4.) ** 2., 1)):
+    for kind, k, way in ((cut, max(0., 1 - t * 24 / 4.3) ** 2.2, -1), (nxt, max(0., 1 - (whole - t) * 24 / 3.) ** 2., 1)):
         if not kind or not k: continue
         fast = max(fast, k ** .5)
         if kind in 'LR': yaw += way * k * (58 if kind == 'L' else -58); roll += way * k * 8

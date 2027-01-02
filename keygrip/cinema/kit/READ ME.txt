@@ -1,14 +1,15 @@
-IT ONLY RAINS ON ROOK
+IT ONLY RAINS ON ROOK, the final film
 
-1. Install Blender 5.3 from https://www.blender.org/download/ (free). Nothing else is needed.
-2. Right-click the zip, "Extract all". Do not start anything from inside the zip.
+1. Blender 5.3 has to be installed: https://www.blender.org/download/ (free). Nothing else is needed.
+2. Right-click the zip, "Extract all", into a NEW folder. Do not mix it with the old draft folder: the film has changed.
 3. Save your open work. A weak UPS can always surprise you.
-4. Double-click "1 TEST FIRST". It makes 6 pictures and shows how many watts your card draws.
-5. Double-click "2 DRAFT". At the end there is DRAFT.mp4 in this folder. Send it to Claude.
+4. Double-click "1 TEST FIRST". It makes 7 real 1080p pictures, shows how many watts your card draws,
+   and tells you how many hours the whole film will take.
+5. Double-click "2 MAKE THE FILM 1080p". When it says DONE, two videos are in this folder:
+   one with the music, one with only voices, shouts and effects.
 
-Pause      Close the window. Double-click it again to go on. Nothing is lost.
+Pause      Close the window. Double-click it again to go on. You lose one picture at most.
 Power      Windows asks for permission once. That caps the speed of your card, so it draws far less than it could.
-           The card rests after every picture. If it draws more than 200 watts for two seconds, everything stops by itself.
-Full speed "POWER CAP OFF" or a restart gives the card its full speed back.
-
-The final film in full quality comes later, when the draft is good.
+           If it draws more than 200 watts for two seconds, everything stops by itself.
+Full speed "POWER CAP OFF" or a restart gives the card its full speed back. Do that only when the film is done.
+In a hurry "QUICK DRAFT" makes the film in half the width and height, much faster. It becomes DRAFT.mp4.
