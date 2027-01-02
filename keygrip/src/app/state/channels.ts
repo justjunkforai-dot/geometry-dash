@@ -9,7 +9,6 @@ import { fullKit, KIT, makeStory, type Step } from '../story.ts';
 import { db, prefs } from './db.ts';
 import { storeFilm, useFilms } from './films.ts';
 import { addAsset, api, useLibrary } from './library.ts';
-import { SHELF } from './samples.ts';
 import { problem } from './ui.ts';
 
 /** Channels keep what every video of a series shares. They are stored next to the films. */
@@ -77,7 +76,7 @@ async function work() {
         if (!film) {
           if (!channel) throw new Error('This channel no longer exists.');
           patch(o.id, { stage: 'making' });
-          const { assets } = useLibrary.getState(), mine = shuffled(assets.some(mineToo) ? assets.filter(mineToo).map((a) => `asset:${a.id}`) : SHELF.map((s) => `sample:${s.id}`)), made = await makeStory({ story: o.idea.story, brief: { ...(o.idea.script ? { verbatim: true } : {}), topic: o.idea.script ? o.idea.script : o.idea.hook ? `${o.idea.title}\nA possible first line: ${o.idea.hook}` : o.idea.title, seconds: channel.kit.seconds, channel: channel.about || undefined }, kit: { ...channel.kit, pictures: sourceOf(channel.kit) }, mine, channel: channel.id, signal, onStep: (step) => patch(o.id, { step }) });
+          const { assets } = useLibrary.getState(), mine = shuffled(assets.some(mineToo) ? assets.filter(mineToo).map((a) => `asset:${a.id}`) : []), made = await makeStory({ story: o.idea.story, brief: { ...(o.idea.script ? { verbatim: true } : {}), topic: o.idea.script ? o.idea.script : o.idea.hook ? `${o.idea.title}\nA possible first line: ${o.idea.hook}` : o.idea.title, seconds: channel.kit.seconds, channel: channel.about || undefined }, kit: { ...channel.kit, pictures: sourceOf(channel.kit) }, mine, channel: channel.id, signal, onStep: (step) => patch(o.id, { step }) });
           film = made.film; await storeFilm(film); patch(o.id, { film: film.id });
         }
         patch(o.id, { stage: 'speaking' });

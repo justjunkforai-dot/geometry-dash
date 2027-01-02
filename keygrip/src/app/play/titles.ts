@@ -75,7 +75,7 @@ function drawStack(g: Ctx, t: Title, w: number, h: number, rise: number, fall: n
     const up = clamp((rise - i * step) / (1 - step * (n - 1))), base = cy + l.y + l.px * 0.345; if (up <= 0) continue;
     g.save(); g.font = font(l.px); space(l.px);
     // A soft shade keeps the word readable on a bright sky, even where it stands behind something.
-    g.beginPath(); g.rect(0, base - l.px * 1.5, w, l.px * (up < 1 ? 1.52 : 2.5)); g.clip(); g.shadowColor = `rgba(0,0,0,${t.behind ? 0.5 : 0.55})`; g.shadowBlur = Math.min(l.px * 0.22, h * 0.03);
+    g.beginPath(); g.rect(0, base - l.px * 1.5, w, l.px * (up < 1 ? 1.52 : 2.5)); g.clip(); g.shadowColor = t.color === '#161616' ? 'rgba(255,255,255,.35)' : `rgba(0,0,0,${t.behind ? 0.5 : 0.55})`; g.shadowBlur = Math.min(l.px * 0.22, h * 0.03);
     g.fillText(l.text, cx, base + (1 - up) * l.px * 0.8); g.restore();
   }
   g.restore(); return box;

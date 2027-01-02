@@ -4,7 +4,7 @@ import { LENS, NO_ADJUST, newId } from '../../engine/shot.ts';
 import { moveById } from '../../engine/moves/catalog.ts';
 import { effectById } from '../../engine/effects/catalog.ts';
 import { CAPTIONS, captionStyle } from '../../engine/captions.ts';
-import { placeCard, sightOf, type Sight } from '../../engine/cards.ts';
+import { inked, placeCard, sightOf, type Light, type Sight } from '../../engine/cards.ts';
 import type { Scene } from '../../engine/scene.ts';
 import type { Film, Join, Layer, Shot } from '../../engine/types.ts';
 
@@ -59,6 +59,13 @@ export function patchShot(patch: Partial<Shot> | ((s: Shot) => Partial<Shot>), t
 
 /** A new shot looks at the exact middle until its picture has been understood; then it looks at the subject. */
 export const UNAIMED = { x: 0.5, y: 0.5 };
+const LIGHT = new WeakMap<Scene, Light>();
+function lightOf(scene: Scene): Light {
+  const had = LIGHT.get(scene); if (had) return had;
+  const w = 48, h = 48, g = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!; g.imageSmoothingQuality = 'high'; g.drawImage(scene.front, 0, 0, w, h);
+  const { data } = g.getImageData(0, 0, w, h), light = { w, h, at: Float32Array.from({ length: w * h }, (_, i) => (data[i * 4] * 0.2126 + data[i * 4 + 1] * 0.7152 + data[i * 4 + 2] * 0.0722) / 255) };
+  LIGHT.set(scene, light); return light;
+}
 /** Points unaimed shots at their subject and finds the right spot for big words, as far as the pictures are known. */
 export function aimed(film: Film, scene: (source: string) => Scene | null | undefined, aspect: number): Film {
   let changed = false;
@@ -68,7 +75,7 @@ export function aimed(film: Film, scene: (source: string) => Scene | null | unde
     if (s.clip) { changed = true; return { ...s, titles: s.titles.map(({ auto, ...t }) => (auto ? { ...t, behind: false } : t)) }; }
     const at = scene(s.source); if (!at) return s;
     const focus = loose ? { x: at.subject.x, y: at.subject.y } : s.focus; if (!cards && focus.x === s.focus.x && focus.y === s.focus.y) return s;
-    changed = true; let sight: Sight | undefined; return { ...s, focus, titles: cards ? s.titles.map((t) => (t.auto ? placeCard(t, (sight ??= sightOf(at, { ...s, focus }, aspect)), aspect) : t)) : s.titles };
+    changed = true; let sight: Sight | undefined; return { ...s, focus, titles: cards ? s.titles.map((t) => (t.auto ? inked(placeCard(t, (sight ??= sightOf(at, { ...s, focus }, aspect)), aspect), at, { ...s, focus }, aspect, lightOf(at)) : t)) : s.titles };
   });
   return changed ? { ...film, shots } : film;
 }

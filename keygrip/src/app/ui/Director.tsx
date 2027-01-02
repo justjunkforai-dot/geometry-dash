@@ -25,11 +25,14 @@ function usePlanner() { const status = useLibrary((s) => s.status), [here, set] 
 export function DirectorDialog() {
   const film = useFilm((s) => s.film), assets = useLibrary((s) => s.assets), planner = usePlanner(), [mode, setMode] = useState<Mode>('story');
   const [pictures, setPictures] = useState<string[]>(() => (useFilm.getState().untouched ? SAMPLES.slice(0, 6).map((s) => `sample:${s.id}`) : [...new Set(film.shots.map((s) => s.source))])), close = () => ui({ dialog: null });
-  const pick = (s: string) => setPictures((p) => (p.includes(s) ? p.filter((x) => x !== s) : [...p, s]));
+  // A story finds a fitting picture for each line by itself, so there nothing is chosen until somebody does.
+  const [forStory, setForStory] = useState<string[]>([]), list = mode === 'story' ? forStory : pictures, setList = mode === 'story' ? setForStory : setPictures;
+  const pick = (s: string) => setList((p) => (p.includes(s) ? p.filter((x) => x !== s) : [...p, s]));
   const open = async (make: Promise<import('../../engine/types.ts').Film>, story = false) => { try { openFilm(await make, false); close(); ui({ view: 'studio', loop: 'film', join: null, ...(story ? { panel: 'script' as const, script: 'lines' as const } : { panel: 'moves' as const }) }); if (story) { void setSound(true, false); playWhenSpoken(); toast('Your film is on the timeline. It plays as soon as it has been spoken.'); } else { play(); toast('Your film is on the timeline. Everything in it can be changed.', { action: { label: 'Turn sound on', run: () => void setSound(true) } }); } } catch (e) { problem(e); } };
   const picks = (
-      <section className="pick"><header><h3>{mode === 'story' ? 'Your pictures, in order' : 'Pictures, in order'}</h3><FileButton kind="quiet" onFiles={(f) => void takeFiles(f, 'library').then((a) => setPictures((p) => [...p, ...a.map((x) => `asset:${x.id}`)]))}>Add</FileButton></header>
-        <div className="pick-row">{[...assets.map((a) => ({ source: `asset:${a.id}`, label: a.name, node: <Thumb asset={a} /> })), ...SAMPLES.map((s) => ({ source: `sample:${s.id}`, label: s.label, node: <span className="thumb"><img src={sampleUrl(s.id)} alt="" loading="lazy" /></span> }))].map((x) => { const n = pictures.indexOf(x.source); return <button key={x.source} type="button" className="pick-item" aria-pressed={n >= 0} aria-label={x.label} title={x.label} onClick={() => pick(x.source)}>{x.node}{n >= 0 && <b>{n + 1}</b>}</button>; })}</div>
+      <section className="pick"><header><h3>Pictures, in order</h3><FileButton kind="quiet" onFiles={(f) => void takeFiles(f, 'library').then((a) => setList((p) => [...p, ...a.map((x) => `asset:${x.id}`)]))}>Add</FileButton></header>
+        {mode === 'story' && <p>{forStory.length ? 'Each line gets the next one.' : 'Choose none, and each line gets the one that fits what it says.'}</p>}
+        <div className="pick-row">{[...assets.map((a) => ({ source: `asset:${a.id}`, label: a.name, node: <Thumb asset={a} /> })), ...SAMPLES.map((s) => ({ source: `sample:${s.id}`, label: s.label, node: <span className="thumb"><img src={sampleUrl(s.id)} alt="" loading="lazy" /></span> }))].map((x) => { const n = list.indexOf(x.source); return <button key={x.source} type="button" className="pick-item" aria-pressed={n >= 0} aria-label={x.label} title={x.label} onClick={() => pick(x.source)}>{x.node}{n >= 0 && <b>{n + 1}</b>}</button>; })}</div>
       </section>
   );
   // A shot list has to be written by somebody, so it is only offered when somebody is here.
@@ -38,7 +41,7 @@ export function DirectorDialog() {
     <DialogBox title="Make a film" wide onClose={close}>
       <div className="tabs" role="tablist">{tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => setMode(id)}>{label}</button>)}</div>
       {mode !== 'story' && picks}
-      {mode === 'story' ? <StoryMaker pictures={pictures} picks={picks} onMake={(f) => void open(f, true)} /> : mode === 'template' ? <Templates pictures={pictures} onMake={open} /> : <Idea pictures={pictures} onMake={open} />}
+      {mode === 'story' ? <StoryMaker pictures={forStory} picks={picks} onMake={(f) => void open(f, true)} /> : mode === 'template' ? <Templates pictures={pictures} onMake={open} /> : <Idea pictures={pictures} onMake={open} />}
     </DialogBox>
   );
 }

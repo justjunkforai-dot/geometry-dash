@@ -26,13 +26,32 @@ export function stackOf(text: string, w: number, h: number, size: number, measur
 
 /** Follows a point of the frame into the picture, at a few moments of the shot, and says whether something stands in front of a word there. */
 export type Sight = (x: number, y: number) => boolean[];
+/** Where in the photo a point of the frame lands, at a few moments of the shot. */
+function through(scene: Scene, shot: Shot, aspect: number) {
+  const rig = createRig(scene, shot, aspect), { tanX, tanY, k, at } = rig.relief, last = Math.min(0.95, STAY / Math.max(0.5, shot.duration)), frames = [0.12, 0.4, 0.7, 1].map((f) => rig.at(f * last));
+  return { k, at, spots: (x: number, y: number) => frames.map((f) => {
+    const [l, r, b, t] = f.edges, ray = rotate(f.orientation, [l + (r - l) * x, t + (b - t) * y, -1]), far = (-1 - f.position[2]) / Math.min(-0.001, ray[2]), u = (f.position[0] + ray[0] * far) / (2 * tanX) + 0.5, v = 0.5 - (f.position[1] + ray[1] * far) / (2 * tanY); return { u, v };
+  }) };
+}
 export function sightOf(scene: Scene, shot: Shot, aspect: number): Sight {
-  const rig = createRig(scene, shot, aspect), { maps } = scene, { tanX, tanY, k, at } = rig.relief, last = Math.min(0.95, STAY / Math.max(0.5, shot.duration)), frames = [0.12, 0.4, 0.7, 1].map((f) => rig.at(f * last));
-  return (x, y) => frames.map((f) => {
-    const [l, r, b, t] = f.edges, ray = rotate(f.orientation, [l + (r - l) * x, t + (b - t) * y, -1]), far = (-1 - f.position[2]) / Math.min(-0.001, ray[2]), u = (f.position[0] + ray[0] * far) / (2 * tanX) + 0.5, v = 0.5 - (f.position[1] + ray[1] * far) / (2 * tanY);
+  const { maps } = scene, { k, at, spots } = through(scene, shot, aspect);
+  return (x, y) => spots(x, y).map(({ u, v }) => {
     const px = Math.round(maps.padX + u * (maps.w - 2 * maps.padX)), py = Math.round(maps.padY + v * (maps.h - 2 * maps.padY)), i = py * maps.w + px;
     return px >= 0 && py >= 0 && px < maps.w && py < maps.h && (maps.subject[i] > 128 || 1 + k * (maps.front[i] - at) > 1.06);
   });
+}
+
+/** A coarse picture of how bright the photo is, 0..1, row by row. */
+export interface Light { w: number; h: number; at: ArrayLike<number> }
+const INK = '#161616';
+/** White words vanish in a bright sky, so there they are printed dark. */
+export function inked(t: Title, scene: Scene, shot: Shot, aspect: number, light: Light): Title {
+  const { spots } = through(scene, shot, aspect), box = stackOf(t.text, aspect, 1, t.size); let bright = 0, all = 0;
+  for (let i = 0; i < 9; i++) for (let j = 0; j < 5; j++) for (const { u, v } of spots(t.x + ((i + 0.5) / 9 - 0.5) * (box.w / aspect), t.y + ((j + 0.5) / 5 - 0.5) * box.h)) {
+    if (u < 0 || v < 0 || u >= 1 || v >= 1) continue;
+    all++; if (light.at[Math.floor(v * light.h) * light.w + Math.floor(u * light.w)] > 0.66) bright++;
+  }
+  return all && bright / all > 0.7 ? { ...t, color: INK } : t;
 }
 
 /** Share of each line that would be covered, at the worst moment of the shot. */

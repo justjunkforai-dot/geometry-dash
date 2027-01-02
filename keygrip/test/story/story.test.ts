@@ -4,7 +4,7 @@ import { LOOKS } from '../../src/engine/looks/catalog.ts';
 import { LOCAL_MOVES } from '../../src/engine/moves/catalog.ts';
 import { SCORES } from '../../src/engine/sound/score.ts';
 import { FORMATS, formatById, withFormat } from '../../src/engine/formats.ts';
-import { cardFor, keywords, looseJson, plainStory, readAnswer, readStory, storyPrompt, storySchema, stress } from '../../src/engine/story.ts';
+import { cardFor, keywords, looseJson, matchPictures, plainStory, readAnswer, readStory, storyPrompt, storySchema, stress } from '../../src/engine/story.ts';
 import { CAPTION_STYLES } from '../../src/engine/captions.ts';
 import { VOICES } from '../../src/engine/voice/voices.ts';
 import type { Kit, StoryBrief } from '../../src/engine/types.ts';
@@ -69,4 +69,11 @@ describe('asking', () => {
   });
   it('asks for several at once, in order', () => { const { prompt } = storyPrompt([brief, { ...brief, topic: 'What if the Moon left?' }]); expect(prompt).toContain('"videos"'); expect(prompt).toMatch(/1\. What if you fell[\s\S]*2\. What if the Moon left/); });
   it('offers a schema a small model can be held to', () => { const s = JSON.stringify(storySchema('fake')); expect(s).toContain('punch-steps'); expect(s).not.toContain('bullet-time'); });
+});
+
+describe('pictures for a story when nobody chose any', () => {
+  const shelf = [{ source: 'cow', words: 'cow cattle grass' }, { source: 'tower', words: 'lighthouse tower sea' }, { source: 'city', words: 'city street taxi' }], line = (say: string, search = '') => ({ say, search, picture: '' });
+  it('show what the line talks about', () => expect(matchPictures([line('This lighthouse has been empty since 1900.'), line('Three *cities* went dark.'), line('The cows knew first.')], shelf, ['x'])).toEqual(['tower', 'city', 'cow']));
+  it('use the words for searching as well', () => expect(matchPictures([line('Nobody came back.', 'old lighthouse')], shelf, ['x'])).toEqual(['tower']));
+  it('take turns where nothing fits, and never come twice in a row', () => { const got = matchPictures([line('Nobody knows.'), line('A lighthouse.'), line('The lighthouse again.'), line('And then silence.'), line('Nothing.')], shelf, ['tower', 'a', 'b']); got.slice(1).forEach((g, i) => expect(g).not.toBe(got[i])); expect(got.every(Boolean)).toBe(true); });
 });

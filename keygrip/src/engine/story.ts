@@ -23,6 +23,17 @@ export function keywords(line: string, most = 3): string {
   // Names first, then the longest words: they say most about what could be in a picture.
   return [...new Set(words)].map((w, i) => ({ w, i, v: (i > 0 && /^\p{Lu}/u.test(w) ? 6 : 0) + Math.min(9, w.length) })).sort((a, b) => b.v - a.v).slice(0, most).sort((a, b) => a.i - b.i).map((x) => x.w).join(' ');
 }
+const stem = (w: string) => { const s = w.toLowerCase().replace(/(ies)$/, 'y').replace(/(?<=\w{3})(ings?|ers?|ed|es|s|e)$/, ''); return s; };
+const stems = (text: string) => new Set(text.replace(/['’]s\b/g, '').split(/[^\p{L}]+/u).filter((w) => w.length > 2 && !DULL.has(w.toLowerCase())).map(stem));
+/** Gives every line the picture that shows what it talks about. Lines without one take turns with `rest`, and no picture comes twice in a row if that can be helped. */
+export function matchPictures(lines: Pick<StoryLine, 'say' | 'search' | 'picture'>[], shelf: { source: string; words: string }[], rest: string[]): string[] {
+  const known = shelf.map((p) => ({ source: p.source, words: stems(p.words) })), out: (string | null)[] = [], uses = new Map<string, number>(), use = (s: string) => { uses.set(s, (uses.get(s) ?? 0) + 1); return s; };
+  for (const [i, l] of lines.entries()) {
+    const says = stems(plainLine(l.say)), asks = stems(`${l.search} ${l.picture}`), best = known.filter((p) => p.source !== out[i - 1]).map((p) => ({ source: p.source, v: [...p.words].reduce((n, w) => n + (says.has(w) ? 2 : 0) + (asks.has(w) ? 1 : 0), 0) })).filter((p) => p.v > 0).sort((a, b) => b.v - (uses.get(b.source) ?? 0) * 0.5 - (a.v - (uses.get(a.source) ?? 0) * 0.5))[0];
+    out.push(best ? use(best.source) : null);
+  }
+  return out.map((s, i) => { if (s) return s; const free = rest.filter((r) => r !== out[i - 1] && r !== out[i + 1]), from = free.length ? free : rest; return (out[i] = use([...from].sort((a, b) => (uses.get(a) ?? 0) - (uses.get(b) ?? 0))[0])); });
+}
 /** Puts stars around the word a line lands on: the last one that means something. */
 export function stress(line: string): string {
   if (line.includes('*')) return line;

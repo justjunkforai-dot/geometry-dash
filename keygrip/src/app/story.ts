@@ -7,7 +7,7 @@ import { lookById } from '../engine/looks/catalog.ts';
 import { moveById } from '../engine/moves/catalog.ts';
 import { plainLine } from '../engine/narration.ts';
 import { SCORES } from '../engine/sound/score.ts';
-import { ideasPrompt, IDEAS_SCHEMA, keywords, looseJson, plainPost, plainStory, postPrompt, readPost, readStory, SPOKEN_MOVES, storyPrompt, storySchema } from '../engine/story.ts';
+import { ideasPrompt, IDEAS_SCHEMA, keywords, looseJson, matchPictures, plainPost, plainStory, postPrompt, readPost, readStory, SPOKEN_MOVES, storyPrompt, storySchema } from '../engine/story.ts';
 import { ASPECTS, type Asset, type Film, type Idea, type Job, type JoinKind, type Kit, type ModelDetail, type ModelSummary, type Post, type Shot, type StockPicture, type Story, type StoryBrief, type StoryLine } from '../engine/types.ts';
 import { askChrome, chromeWriter, claudeHere } from './host.ts';
 import { dressed, exampleById } from './examples.ts';
@@ -111,9 +111,15 @@ async function find(line: StoryLine, aspect: number, kind: Kind, used: Set<strin
 
 /** What came of looking for pictures: lines that got none of their own are listed, with the reason when a library failed. */
 export interface Found { sources: string[]; missing: number[]; why: string }
+const turned = <T>(list: T[]) => { const n = Math.floor(Math.random() * list.length); return [...list.slice(n), ...list.slice(0, n)]; };
+/** Nobody chose pictures, so each line gets whichever one shows what it says: the person's own by name, ours by what is in them. */
+function fromShelf(story: Story): string[] {
+  const { assets } = useLibrary.getState(), own = assets.filter((a) => a.origin !== 'render').map((a) => ({ source: `asset:${a.id}`, words: a.name.replace(/\.\w+$/, '') }));
+  return matchPictures(story.lines, [...own, ...SAMPLES.map((s) => ({ source: `sample:${s.id}`, words: `${s.label} ${s.words}` }))], turned(own.length ? own.map((a) => a.source) : SHELF.map((s) => `sample:${s.id}`)));
+}
 /** One source per line. A line nothing was found for borrows from a neighbour, or from the shelf, so there is always a film. */
 export async function picturesFor(story: Story, how: Kit['pictures'], shape: Kit['shape'], mine: string[], onEach?: (done: number, total: number) => void, signal?: AbortSignal): Promise<Found> {
-  const own = mine.length ? mine : SHELF.map((s) => `sample:${s.id}`), total = story.lines.length;
+  const own = mine.length ? mine : fromShelf(story), total = story.lines.length;
   if (how === 'mine' || (how === 'make' ? !canPaint() : !canSearch())) return { sources: story.lines.map((_, i) => own[i % own.length]), missing: [], why: '' };
   const aspect = shape === 'source' ? 9 / 16 : ASPECTS[shape], used = new Set<string>(), got = new Array<string | null>(total).fill(null); let done = 0, problem: unknown = null;
   onEach?.(0, total);

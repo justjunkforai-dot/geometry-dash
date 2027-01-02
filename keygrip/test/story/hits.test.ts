@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardTitle, covered, placeCard, sightOf, stackOf } from '../../src/engine/cards.ts';
+import { cardTitle, covered, inked, placeCard, sightOf, stackOf } from '../../src/engine/cards.ts';
 import { layout, newFilm } from '../../src/engine/film.ts';
 import { hitsOf, punchAt } from '../../src/engine/hits.ts';
 import { defaultShot } from '../../src/engine/shot.ts';
@@ -43,5 +43,6 @@ describe('big words', () => {
     const w = 90, h = 160, n = w * h, subject = new Uint8Array(n), front = new Float32Array(n).fill(0.2); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (Math.hypot((x - 45) / 90, (y - 80) / 90) < 0.3) { subject[y * w + x] = 255; front[y * w + x] = 0.6; }
     const scene = { width: 900, height: 1600, maps: { w, h, padX: 0, padY: 0, subject, front, back: front, mid: front, midOn: new Uint8Array(n), cut: new Uint8Array(n).fill(255), hole: new Uint8Array(n), shiftX: new Int8Array(n), shiftY: new Int8Array(n) }, subject: { x: 0.5, y: 0.5, disparity: 0.6, found: true } } as never, still = { ...defaultShot('a', { subject: { x: 0.5, y: 0.5 } } as never), moves: [], effects: [] } as Shot;
     const held = sightOf(scene, still, tall), pushed = sightOf(scene, { ...still, moves: [{ id: 'super-push', amount: 1 }] }, tall); expect(held(0.5, 0.5)).toEqual([true, true, true, true]); expect(held(0.05, 0.05).some(Boolean)).toBe(false); expect(Math.max(...covered(t, 0.25, pushed, tall))).toBeGreaterThan(Math.max(...covered(t, 0.25, held, tall)));
+    const sky = (top: number) => ({ w: 4, h: 4, at: [...Array(8).fill(top), ...Array(8).fill(0.1)] }); expect(inked(t, scene, still, tall, sky(0.9)).color).toBe('#161616'); expect(inked(t, scene, still, tall, sky(0.4)).color).toBe(t.color);
   });
 });
