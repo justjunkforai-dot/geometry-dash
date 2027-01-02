@@ -30,6 +30,7 @@
     "phonemizer": "^1.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "three": "^0.188.0",
     "zod": "^4.6.7",
     "zustand": "^5.1.1"
   },
@@ -37,6 +38,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^6.4.0",
     "@webgpu/types": "^0.1.74",
     "typescript": "^7.1.2",
