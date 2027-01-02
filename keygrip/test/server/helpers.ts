@@ -116,7 +116,7 @@ interface Setup extends Partial<Omit<AppOptions, 'config' | 'env'>> { fal?: Fake
 export async function start({ fal, data = folder(), env = {}, ...options }: Setup = {}) {
   const nowhere = 'http://127.0.0.1:9';
   const all = { KEYGRIP_DATA: data, FAL_QUEUE_URL: fal?.url ?? nowhere, FAL_REST_URL: fal?.url ?? nowhere, FAL_API_URL: fal?.url ?? nowhere, FAL_SCHEMA_URL: fal?.url ?? nowhere,
-    PEXELS_URL: nowhere, OPENVERSE_URL: nowhere, COMMONS_URL: nowhere, NASA_URL: nowhere, ELEVENLABS_URL: nowhere, KEYGRIP_WRITER_URL: nowhere, KEYGRIP_PAINTER_URL: nowhere, ...(fal ? { FAL_KEY: KEY } : {}), ...env };
+    PEXELS_URL: nowhere, OPENVERSE_URL: nowhere, COMMONS_URL: nowhere, NASA_URL: nowhere, ELEVENLABS_URL: nowhere, KEYGRIP_WRITER_URL: nowhere, KEYGRIP_PAINTER_URL: nowhere, KEYGRIP_COMFY_URL: nowhere, HF_URL: nowhere, ...(fal ? { FAL_KEY: KEY } : {}), ...env };
   const config = { ...loadConfig(all), dist: path.join(data, 'dist'), poll: { first: 15, max: 40, deadline: 60_000 } };
   const app = createApp({ config, env: all, ...options });
   let port = 0;

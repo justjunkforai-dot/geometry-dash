@@ -89,7 +89,8 @@ const storyShape = ({ moves, effects }: Rules, filmed = false) => z.object({
     say: z.string().describe('The spoken words, with *stars* around the one that lands, if any'),
     card: z.string().nullable().describe('One to three big words on screen, at most 16 characters, or null'),
     picture: z.string().describe('One frozen moment, complete in itself, for an image model'),
-    action: filmed ? z.string().describe('What moves in the picture during the line, for a video model') : z.string().optional().describe('Leave this out'),
+    // The shape stays as it was for films without clips. The type only says that the field may be there.
+    ...((filmed ? { action: z.string().describe('What moves in the picture during the line, for a video model') } : {}) as unknown as { action: z.ZodOptional<z.ZodString> }),
     search: z.string().describe('Two to four plain English words for a stock library'),
     move: oneOf(moves).describe('Id of a camera move'),
     effect: oneOf(effects).nullable().describe('Id of an effect, or null for none'),

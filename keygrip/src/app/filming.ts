@@ -1,12 +1,15 @@
 import { clipLength, filmPrompt } from '../engine/filming.ts';
 import { moveById } from '../engine/moves/catalog.ts';
-import { ASPECTS, type Asset, type Film, type FilmModel, type GenerateRequest, type Job, type Shot } from '../engine/types.ts';
+import { ASPECTS, type Film, type FilmModel, type GenerateRequest, type Job, type Shot } from '../engine/types.ts';
 import { shotAspect } from './play/frame.ts';
 import { prefs } from './state/db.ts';
-import { edit, UNAIMED, undo, useFilm } from './state/film.ts';
+import { edit, undo, useFilm } from './state/film.ts';
 import { addAsset, api, assetOf, lookForFilm, useLibrary } from './state/library.ts';
 import { sampleUrl, SAMPLES } from './state/samples.ts';
 import { problem, toast } from './state/ui.ts';
+import { isLive, place, stillOf, takesOf } from './takes.ts';
+
+export { isLive, stillOf, takeOfShot, takesOf } from './takes.ts';
 
 /**
  * AI clips for the shots of a film, made on the person's own graphics card. A clip takes minutes, so nobody waits for it: the request carries
@@ -18,11 +21,6 @@ export const filmModels = (film = useLibrary.getState().film): FilmModel[] => fi
 /** The one the person chose, or the first that works. */
 export const filmModel = (from?: From): FilmModel | undefined => { const all = filmModels().filter((m) => !from || m.ready.includes(from)), want = prefs.get('filmModel', ''); return all.find((m) => m.id === want) ?? all[0]; };
 
-const LIVE: Job['status'][] = ['queued', 'running', 'saving'];
-export const isLive = (j: Job) => LIVE.includes(j.status);
-export const takesOf = (jobs: Job[], film: string) => jobs.filter((j) => j.request.for?.film === film);
-/** The clip being made for a shot right now. */
-export const takeOfShot = (jobs: Job[], film: string, shot: string) => jobs.find((j) => j.request.for?.film === film && j.request.for.shot === shot && isLive(j));
 /** How far it is, in a few words. */
 export const progressOf = (j: Job): string => { const share = /(\d+)%/.exec(j.log); return j.status === 'queued' ? 'Waiting its turn' : j.status === 'saving' ? 'Saving' : share ? `${share[1]}%` : /model ready/.test(j.log) ? 'Loading the model' : /description/.test(j.log) ? 'Reading' : /finishing/.test(j.log) ? 'Finishing' : 'Filming'; };
 
@@ -35,8 +33,6 @@ async function pictureId(source: string): Promise<string> {
   if (!p) { p = fetch(sampleUrl(id)).then((r) => { if (!r.ok) throw new Error('The picture could not be read.'); return r.blob(); }).then((b) => addAsset(b, { name, recipe: { sample: id } })).then((a) => a.id); sent.set(id, p); p.catch(() => sent.delete(id)); }
   return p;
 }
-/** The picture a shot can be filmed from: its own, or the one its clip was made from. */
-export const stillOf = (s: Shot): string | undefined => (s.clip ? s.brief?.still : s.source);
 const shapeOf = (film: Film) => { const a = shotAspect(film); return (Object.entries(ASPECTS) as [string, number][]).reduce((b, [k, v]) => (Math.abs(Math.log(v / a)) < Math.abs(Math.log((ASPECTS as Record<string, number>)[b] / a)) ? k : b), '9:16'); };
 
 export interface Direct { action: string; /** What is in the picture, in words. Everything when there is no picture. */ scene: string; /** A camera move by its id, or nothing. */ camera: string; from: From; model: FilmModel; seconds?: string; resolution?: string; sound: boolean }
@@ -57,26 +53,8 @@ export const cameraOf = (s: Shot) => s.moves[0]?.id ?? '';
 
 /* ---- Putting clips where they belong ---- */
 
-/** The shot with a clip in place of its picture. Words, look and timing stay; the camera move and the effects are in the clip now. */
-export function withTake(s: Shot, a: Asset, still: string | undefined): Shot {
-  const all = Math.max(0.3, Math.min(a.duration || 5, 30));
-  return { ...s, source: `asset:${a.id}`, clip: { start: 0, length: Math.min(all, s.duration), width: a.width, height: a.height }, moves: [], effects: [], speed: 'linear', focus: { ...UNAIMED }, standIn: undefined, sound: { on: s.sound.on, volume: s.line ? 0.45 : 0.8 }, brief: { picture: '', search: '', ...s.brief, still } };
-}
 const placed = new Set<string>(prefs.get<string[]>('placed', []));
 const settle = (j: Job) => { placed.add(j.id); prefs.set('placed', [...placed].slice(-400)); };
-/** Puts finished clips into a film. Returns the same film when none fits. */
-function place(film: Film, done: Job[], all: Job[]): Film {
-  let out = film;
-  for (const j of done) {
-    const to = j.request.for!, made = new Set(takesOf(all, film.id).filter((x) => x.request.for!.shot === to.shot).flatMap((x) => x.assets.map((a) => `asset:${a.id}`)));
-    const fits = (s: Shot) => s.id === to.shot && (s.source === to.source || made.has(s.source)), put = (s: Shot): Shot => withTake(s, j.assets[0], j.request.task === 'image-to-video' ? (s.clip ? s.brief?.still : s.source) : undefined);
-    const hit = out.shots.find(fits) ?? out.openings?.find((s) => s && fits(s)); if (!hit) continue;
-    // All openings of a film show the same picture, so they also share the clip.
-    const first = out.shots[0]?.id === to.shot || !!out.openings?.some((s) => s?.id === to.shot), old = hit.source, change = (s: Shot, opening: boolean) => (s.id === to.shot || (first && opening && s.source === old) ? put(s) : s);
-    out = { ...out, shots: out.shots.map((s, i) => change(s, i === 0)), ...(out.openings ? { openings: out.openings.map((s) => s && change(s, true)) } : null) };
-  }
-  return out;
-}
 
 const told = new Set<string>();
 function check() {

@@ -143,10 +143,10 @@ export const RECIPES: Recipe[] = [
 ];
 
 const SHORT: Record<string, number> = { '480p': 480, '720p': 720, '1080p': 1080 };
-/** The wanted shape with about as many pixels as 16:9 has at this resolution, in steps the model can work with. */
+/** The wanted shape with about as many pixels as 16:9 has at this resolution, in steps the model can work with. Of the sizes around it, the one that keeps the shape best. */
 export function sizeOf(aspect: string, resolution: string, grid: number): { width: number; height: number } {
-  const [w, h] = aspect.split(':').map(Number), ratio = w > 0 && h > 0 ? w / h : 9 / 16, side = SHORT[resolution] ?? 720, area = (side * side * 16) / 9, step = (v: number) => Math.max(grid * 4, Math.round(v / grid) * grid);
-  return { width: step(Math.sqrt(area * ratio)), height: step(Math.sqrt(area / ratio)) };
+  const [w, h] = aspect.split(':').map(Number), ratio = w > 0 && h > 0 ? w / h : 9 / 16, side = SHORT[resolution] ?? 720, area = (side * side * 16) / 9, near = (v: number) => [Math.floor(v / grid), Math.ceil(v / grid)].map((n) => Math.max(grid * 4, n * grid)), off = (a: number, b: number) => Math.abs(Math.log(a / b));
+  return near(Math.sqrt(area * ratio)).flatMap((width) => near(Math.sqrt(area / ratio)).map((height) => ({ width, height, cost: 3 * off(width / height, ratio) + off(width * height, area) }))).sort((a, b) => a.cost - b.cost).map(({ width, height }) => ({ width, height }))[0];
 }
 /** The largest part of a picture that has the shape of the clip, as close around what matters as it fits. */
 export function cropOf(size: { width: number; height: number }, focus: { x: number; y: number }, aspect: string): Crop | undefined {

@@ -68,8 +68,8 @@ export function createFilmer(urls: string[]) {
   const summary = (r: Recipe, task: Task): ModelSummary => ({ id: r.id, name: r.name, task, description: `Free. Runs on this computer. ${r.about}`, thumbnail: null, date: '', maker: 'This computer' });
 
   const refused = (said: string, r: Recipe): Problem => {
-    if (/out ?of ?memory|OutOfMemory|not enough memory|alloc/i.test(said)) return new Problem(503, `The graphics card ran out of memory with ${r.name}. Choose a smaller resolution or a shorter clip, and close games and other programs that use the card.`);
     if (/paging file|DefaultCPUAllocator|os error 1455/i.test(said)) return new Problem(503, 'The computer ran out of memory while loading the model. Close other programs, or let Windows manage the size of the page file, then try again.');
+    if (/out ?of ?memory|not enough memory|allocation on device/i.test(said)) return new Problem(503, `The graphics card ran out of memory with ${r.name}. Choose a smaller resolution or a shorter clip, and close games and other programs that use the card.`);
     if (/safetensor|deserializing header|incomplete metadata|PytorchStreamReader/i.test(said)) return new Problem(502, `A file of ${r.name} is damaged. Delete it in the models folder of ComfyUI, then download it again in Generate.`);
     return new Problem(502, `ComfyUI could not make this clip. It says: ${tidy(said, 240)}`);
   };

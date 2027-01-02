@@ -46,7 +46,7 @@ export function ExportDialog() {
   const [one] = result;
   if (one) return (
     <DialogBox title={result.length > 1 ? `${result.length} versions are ready` : 'Your film is ready'} wide onClose={close} footer={<><Button onClick={() => setResult([])}>Export again</Button><Button onClick={() => ui({ dialog: 'post' })}>Title and description</Button><Button kind="primary" icon="save" onClick={() => void save(result)}>{result.length > 1 ? 'Save all' : 'Save video'}</Button></>}>
-      {result.length > 1 ? <ul className="results">{result.map((r) => <li key={r.url}><video src={r.url} controls playsInline aria-label={`Opening ${r.name}`} /><div><b>Opening {r.name}</b><Button kind="quiet" icon="save" aria-label={`Save opening ${r.name}`} title="Save" onClick={() => void save([r])} /></div></li>)}</ul> : <video className="result" src={one.url} controls autoPlay loop playsInline />}
+      {result.length > 1 ? <ul className="exports">{result.map((r) => <li key={r.url}><video src={r.url} controls playsInline aria-label={`Opening ${r.name}`} /><div><b>Opening {r.name}</b><Button kind="quiet" icon="save" aria-label={`Save opening ${r.name}`} title="Save" onClick={() => void save([r])} /></div></li>)}</ul> : <video className="result" src={one.url} controls autoPlay loop playsInline />}
       <p className="fine">{one.file.width} × {one.file.height}, {result.length > 1 ? '' : `${seconds(one.file.duration)}, `}{CODEC[one.file.videoCodec]}, {(result.reduce((n, r) => n + r.file.blob.size, 0) / 1e6).toFixed(1)} MB{result.length > 1 ? ' together. Copies are' : '. A copy is'} in the library.</p>
     </DialogBox>
   );
